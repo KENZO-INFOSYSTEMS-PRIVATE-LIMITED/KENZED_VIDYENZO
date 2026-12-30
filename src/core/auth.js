@@ -70,7 +70,7 @@ function checkStrength(pw) {
 
 /** Creates a login. Returns {username, password} with a one-time password unless one is given. */
 function createUser({ username, name, role, employee_id, student_id, password }) {
-  if (!ROLES[role]) fail('Unknown role.');
+  if (!Object.hasOwn(ROLES, role)) fail('Unknown role.');
   if (val('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', username)) fail('A login with this username already exists.');
   const temp = password || tempPassword();
   return tx(() => {

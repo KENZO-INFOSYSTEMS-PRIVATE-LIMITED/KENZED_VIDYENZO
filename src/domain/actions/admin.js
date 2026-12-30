@@ -40,7 +40,7 @@ module.exports = {
   },
   'roles.set'(b, u) {
     if (u.role !== 'admin') fail('Only an administrator can change permissions.', 403);
-    if (!ROLES[b.role] || ['admin', 'student', 'applicant'].includes(b.role)) fail('This role has fixed permissions.');
+    if (!Object.hasOwn(ROLES, b.role) || ['admin', 'student', 'applicant'].includes(b.role)) fail('This role has fixed permissions.');
     if (!MODULES.some(m => m.id === b.module) || ![0, 1, 2].includes(b.level)) fail('Unknown permission.');
     run('INSERT INTO role_perms VALUES(?,?,?) ON CONFLICT(role,module) DO UPDATE SET level=excluded.level', b.role, b.module, b.level);
     return { message: 'Permission saved.' };

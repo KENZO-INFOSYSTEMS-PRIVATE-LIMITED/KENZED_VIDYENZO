@@ -115,7 +115,7 @@ export class AuthService {
     student_id?: number;
     password?: string;
   }): { id: number; username: string; password: string } {
-    if (!ROLES[opts.role]) fail('Unknown role.');
+    if (!Object.hasOwn(ROLES, opts.role)) fail('Unknown role.');
     if (this.db.val('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', opts.username)) {
       fail('A login with this username already exists.');
     }

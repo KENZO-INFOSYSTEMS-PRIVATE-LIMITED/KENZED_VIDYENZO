@@ -59,6 +59,7 @@ async function main() {
   yes(await admin.act('settings.set', { fine_per_day: 3, koha_password: 'k' }), 'save settings');
   ok((await admin.act('settings.get')).d.koha_password !== 'k', 'secrets are masked');
   yes(await admin.act('roles.set', { role: 'librarian', module: 'events', level: 1 }), 'change a permission');
+  no(await admin.act('roles.set', { role: 'toString', module: 'events', level: 1 }), 'reject inherited role names');
   no(await librarian.add('events', { title: 'x', starts_on: D(1) }), 'view-only role writes', 403);
   no(await admin.act('roles.set', { role: 'student', module: 'fees', level: 2 }), 'raising student permissions');
   no(await admin.put('users', admin.me.user.id, { active: false }), 'administrator locks themselves out');
@@ -105,6 +106,7 @@ async function main() {
   no(await registrar.add('timetable_slots', Object.fromEntries(['batch_id', 'course_id', 'faculty_id', 'room_id', 'day', 'start_time', 'end_time'].map(k => [k, slot[k]]))), 'timetable clash');
   const fc = (await faculty.act('portal.faculty')).d.courses.map(c => c.id), other = (await admin.get('courses', '?size=100')).d.rows.find(c => !fc.includes(c.id)).id;
   const sh = yes(await faculty.act('attendance.sheet', { course_id: fc[0], date: D(0) }), 'attendance sheet');
+  no(await faculty.act('attendance.sheet', { course_id: fc[0], date: '2025-02-31' }), 'reject impossible attendance date');
   yes(await faculty.act('attendance.save', { course_id: fc[0], date: D(0), rows: sh.rows.map((r, i) => ({ id: r.id, status: i ? 'Present' : 'Absent' })) }), 'save attendance');
   no(await faculty.act('attendance.save', { course_id: fc[0], date: D(3), rows: [] }), 'future attendance');
   no(await faculty.act('attendance.sheet', { course_id: other, date: D(0) }), 'attendance for another course', 403);
@@ -155,7 +157,7 @@ async function main() {
   yes(await hr.act('payroll.run', { month: D(0).slice(0, 7) }), 'payroll'); no(await hr.act('payroll.run', { month: '2099-01' }), 'future payroll');
   const ps = (await faculty.get('payslips')).d.rows; ok(ps.length === 2 && ps.every(p => p.net === p.basic + p.allowances - p.deductions), 'own payslips', ps); ok((await faculty.req('/print/payslip/' + ps[0].id)).d.includes('Net pay'), 'print payslip');
   const em = yes(await hr.add('employees', { name: 'New Person', email: 'np@x.example', designation: 'Tutor' }), 'employee');
-  no(await hr.act('employee.login', { id: em.id, role: 'admin' }), 'HR creates an administrator', 403); yes(await admin.act('employee.login', { id: em.id, role: 'faculty' }), 'staff login');
+  no(await hr.act('employee.login', { id: em.id, role: 'admin' }), 'HR creates an administrator', 403); no(await admin.act('employee.login', { id: em.id, role: 'toString' }), 'reject inherited staff role names'); yes(await admin.act('employee.login', { id: em.id, role: 'faculty' }), 'staff login');
   const tk = yes(await admin.add('tasks', { title: 'T', assignee_id: faculty.me.user.employee_id }), 'task'); yes(await faculty.put('tasks', tk.id, { status: 'Done', title: 'Changed' }), 'finish task'); ok((await admin.get('tasks', '/' + tk.id)).d.title === 'T', 'assignee can change only the status');
   const cm = yes(await registrar.add('committees', { name: 'C' }), 'committee'); no(await registrar.add('committee_members', { committee_id: cm.id }), 'member without a person'); yes(await registrar.add('committee_meetings', { committee_id: cm.id, held_on: D(1), agenda: 'A' }), 'meeting');
 

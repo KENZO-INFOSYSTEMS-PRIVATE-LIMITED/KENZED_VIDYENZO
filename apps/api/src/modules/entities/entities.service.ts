@@ -106,7 +106,7 @@ export class EntitiesService {
         if (!f.opts?.includes(String(v))) fail(`${f.label}: choose one of the options.`);
         return String(v);
       case 'role':
-        if (!ROLES[v]) fail('Choose a role.');
+        if (!Object.hasOwn(ROLES, v)) fail('Choose a role.');
         return v;
       case 'ref':
       case 'file': {

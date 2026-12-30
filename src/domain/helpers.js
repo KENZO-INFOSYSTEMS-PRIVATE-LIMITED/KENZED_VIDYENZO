@@ -9,7 +9,11 @@ const positive = (n, what) => {
   if (!Number.isFinite(n) || n <= 0) fail(`${what} must be more than zero.`);
   return n;
 };
-const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(new Date(s));
+const isDate = s => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
+  const date = new Date(s);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === s;
+};
 const countOf = (sql, ...p) => Number(val(sql, ...p) || 0);
 const range = (r, a, b) => { if (r[a] && r[b] && r[b] < r[a]) fail('The end cannot be before the start.'); };
 
