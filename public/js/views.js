@@ -139,9 +139,49 @@ V.respond = async el => {
 V.results = async el => { const o = await options('surveys'); await askPairs(el, 'survey_id', 'Survey', o, [], 'Show results', async (out, b) => { const d = await act('survey.results', b); put(out, html`<p>${d.n} responses.${d.hidden ? ' Results of an anonymous survey appear after five responses, to protect the people who answered.' : ''}</p><div class="cols2">${d.questions.map(q => { const n = q.counts && q.counts.reduce((a, c) => a + c.value, 0); return panel(q.question, q.counts ? html`${bars(q.counts)}${q.kind === 'Rating 1-5' && n > 0 && html`<p>Average ${(q.counts.reduce((a, c) => a + c.label * c.value, 0) / n).toFixed(1)} of 5</p>`}` : listOr(q.texts, t => html`<li><span>${t}</span></li>`, 'No written answers.')); })}</div>`); }, { survey_id: o[0] && o[0].id }); };
 
 /* ---------- Portals ---------- */
+/* Phone home for students (design from StudentMobile): shown on narrow screens, fed by portal.student */
+const narrow = () => matchMedia('(max-width: 860px)').matches;
+const minsOf = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + m; };
+const ICON = {
+  attendance: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', timetable: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
+  fees: 'M3 6h18v12H3zM3 10h18', library: 'M4 5c3-1 6 0 8 2 2-2 5-3 8-2v13c-3-1-6 0-8 2-2-2-5-3-8-2zM12 7v13',
+  admit: 'M3 7h18v3a2 2 0 000 4v3H3v-3a2 2 0 000-4z', exam: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
+  report: 'M4 20h16M7 17v-5M12 17V7M17 17v-8', seat: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  support: 'M4 15v-3a8 8 0 0116 0v3M4 13h3v6H4zM17 13h3v6h-3z',
+};
+const mIcon = d => html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"></path></svg>`;
+const mTile = (module, label, icon, tab) => mod(module) ? html`<a class="mtile" href="${href(module, tab || firstTab(mod(module)))}">${mIcon(ICON[icon])}<span>${label}</span></a>` : '';
+function studentMobile(d) {
+  const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), h = now.getHours();
+  const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const cur = (d.classes || []).find(c => minsOf(c.end_time) > nowM);
+  const live = cur && minsOf(cur.start_time) <= nowM;
+  const att = d.attendance === null ? 0 : d.attendance;
+  return html`<div class="mhome">
+    <header class="mhead"><div class="mmuted">${S.institute}</div><h1>${greet},<br>${S.user.name.split(' ')[0]}</h1></header>
+    <section class="mnext">
+      <div class="mmuted mon">${cur ? (live ? 'Ongoing class' : 'Next class') + ' · ' + cur.start_time : 'No more classes today'}</div>
+      <div class="mnext-name">${cur ? cur.course : 'Enjoy your day'}</div>
+      ${cur && html`<div class="mmuted">${cur.room} · ${cur.faculty}</div>`}
+      <div class="mrow"><span>Attendance</span><strong>${d.attendance === null ? '–' : d.attendance + '%'} (min ${d.min}%)</strong></div>
+      <div class="mbar"><i style="width:${Math.min(100, att)}%"></i></div>
+    </section>
+    <div class="mgrid">${mTile('attendance', 'Attendance', 'attendance')}${mTile('timetable', 'Timetable', 'timetable', 'grid')}${mTile('fees', 'Fees', 'fees')}${mTile('library', 'Library', 'library')}</div>
+    <input class="msearch" id="msearch" type="search" placeholder="Search services" aria-label="Search services">
+    <section><h2>Assessment</h2><div class="mgrid4">${mTile('exams', 'Admit card', 'admit')}${mTile('exams', 'Exam form', 'exam')}${mTile('exams', 'Report card', 'report', 'marksheet')}${mTile('exams', 'Seating plan', 'seat')}</div></section>
+    ${d.due > 0 && html`<p class="nudge">Fees due: ${d.due}. <a href="${href('fees', firstTab(mod('fees')) || 'invoices')}">View fees</a></p>`}
+    ${d.votes > 0 && html`<p class="nudge">Voting is open. <a href="${href('elections', firstTab(mod('elections')) || 'ballot')}">Vote now</a></p>`}
+  </div>`;
+}
+function wireMobileSearch(out) {
+  const q = $('#msearch', out); if (!q) return;
+  q.oninput = () => $$('.mtile', out).forEach(t => t.hidden = !t.textContent.toLowerCase().includes(q.value.toLowerCase()));
+}
+
 V.student = async (el, q) => {
   const draw = async (out, b) => {
     const d = await act('portal.student', b), me = S.user.kind === 'student', L = (h, t) => me ? html`<a href="${h}">${t}</a>` : t;
+    if (me && narrow()) { put(out, studentMobile(d)); wireMobileSearch(out); return; }
     put(out, html`<div class="hello"><h2>${me ? `Hello, ${d.student.name.split(' ')[0]}` : d.student.name}</h2><p>${d.student.program} · Semester ${d.student.semester} · ${d.student.roll_no}</p></div>${(d.votes > 0 || d.surveys > 0) && html`<p class="nudge">${d.votes > 0 && html`Voting is open. <a href="#/m/elections/ballot">Cast your vote</a>. `}${d.surveys > 0 && html`A survey is waiting. <a href="#/m/survey/respond">Give feedback</a>.`}</p>`}
     <div class="kpis"><div><span>Attendance</span><b>${d.attendance === null ? '–' : d.attendance + '%'}</b>${d.attendance !== null && d.attendance < d.min && html`<small class="chip bad">Below ${d.min}%</small>`}</div>${(me || d.cgpa !== null) && html`<div><span>CGPA</span><b>${d.cgpa ?? '–'}</b></div>`}${d.due !== null && html`<div><span>Fees due</span><b>${inr(d.due)}</b></div>`}<div><span>Books on loan</span><b>${d.loans.length}</b></div></div>
     <div class="cols2">${panel(`Classes today, ${d.day}`, listOr(d.classes, c => html`<li><span><b>${c.course}</b><br>${c.room} · ${c.faculty}</span><small>${c.start_time}–${c.end_time}</small></li>`, 'No classes today.'))}${panel('Assignments to submit', listOr(d.assignments, a => html`<li>${L('#/m/assignments/submissions', html`<span><b>${a.title}</b><br>${a.code}</span>`)}<small>Due ${fdate(a.due_on)}</small></li>`, 'Nothing to submit.'))}${panel('Coming up', listOr(d.upcoming, u => html`<li><span>${u.title}</span><small>${fdate(u.starts_on)}</small></li>`, 'No upcoming entries.'))}${d.loans.length > 0 && panel('Library books', listOr(d.loans, l => html`<li><span>${l.title}</span><small>Due ${fdate(l.due_on)}</small></li>`, ''))}
