@@ -1,8 +1,7 @@
-'use strict';
-const crypto = require('node:crypto');
-const { all, get, run, val, insert, tx } = require('./db');
-const { Fail, fail } = require('./errors');
-const { MODULES, ENTITIES, ROLES } = require('../domain/model');
+import crypto from 'node:crypto';
+import { all, get, run, val, insert, tx } from './db';
+import { Fail, fail } from './errors';
+import { MODULES, ENTITIES, ROLES } from '../domain/model';
 
 /* ---------- Passwords & sessions ---------- */
 const hash = pw => {
@@ -69,7 +68,7 @@ function checkStrength(pw) {
 }
 
 /** Creates a login. Returns {username, password} with a one-time password unless one is given. */
-function createUser({ username, name, role, employee_id, student_id, password }) {
+function createUser({ username, name, role, employee_id, student_id, password }: any): any {
   if (!Object.hasOwn(ROLES, role)) fail('Unknown role.');
   if (val('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', username)) fail('A login with this username already exists.');
   const temp = password || tempPassword();
@@ -119,7 +118,7 @@ function viewAllowed(u, m, v) {
   }
 }
 
-function audit(u, action, entity, id, detail) {
+function audit(u: any, action: string, entity: string, id: any, detail?: any) {
   insert('audit_log', { at: new Date().toLocaleString('sv-SE'), username: u ? u.username : 'public', action, entity, record_id: id, detail: String(detail || '').slice(0, 400) });
 }
 
@@ -129,7 +128,7 @@ function ownCourse(u, courseId) {
   if (!val('SELECT 1 FROM courses WHERE id=? AND faculty_id=?', courseId, u.employee_id)) fail('You can only do this for courses assigned to you.', 403);
 }
 
-module.exports = {
+export {
   Fail,
   fail,
   login,

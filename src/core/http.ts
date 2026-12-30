@@ -1,8 +1,7 @@
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { HTTPS, PUBLIC, STATIC_MIME, SECURITY_HEADERS, MAX_JSON_BYTES } = require('../config');
-const { Fail, fail } = require('./errors');
+import fs from 'node:fs';
+import path from 'node:path';
+import { HTTPS, PUBLIC, STATIC_MIME, SECURITY_HEADERS, MAX_JSON_BYTES } from '../config';
+import { Fail, fail } from './errors';
 
 const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}) => {
   res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
@@ -56,4 +55,4 @@ function serveStatic(res, pathname) {
   return send(res, 200, fs.readFileSync(f), STATIC_MIME[path.extname(f)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
 }
 
-module.exports = { send, cookie, readBody, readJson, csvCell, serveStatic };
+export { send, cookie, readBody, readJson, csvCell, serveStatic };

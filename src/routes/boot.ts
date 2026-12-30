@@ -1,11 +1,10 @@
-'use strict';
-const { val, setting } = require('../core/db');
-const { GROUPS, MODULES, ENTITIES, ROLES } = require('../domain/model');
-const A = require('../core/auth');
-const { visible } = require('../core/repository');
+import { val, setting } from '../core/db';
+import { GROUPS, MODULES, ENTITIES, ROLES } from '../domain/model';
+import * as A from '../core/auth';
+import { visible } from '../core/repository';
 
 function buildBoot(u, isDemo) {
-  const ents = {};
+  const ents: Record<string, any> = {};
   for (const e of Object.values(ENTITIES)) {
     const a = A.access(u, e);
     if (a.where === null) continue;
@@ -57,4 +56,4 @@ function buildBoot(u, isDemo) {
   };
 }
 
-module.exports = { buildBoot };
+export { buildBoot };

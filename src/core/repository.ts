@@ -1,12 +1,11 @@
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { DATA } = require('../config');
-const { all, get, run, val, tx, insert, update } = require('./db');
-const { ENTITIES, ROLES } = require('../domain/model');
-const A = require('./auth');
-const { fail, friendly } = require('./errors');
-const hooks = require('../domain/hooks');
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA } from '../config';
+import { all, get, run, val, tx, insert, update } from './db';
+import { ENTITIES, ROLES } from '../domain/model';
+import * as A from './auth';
+import { fail, friendly } from './errors';
+import hooks from '../domain/hooks';
 
 const labelSql = (ref, idExpr) => `(SELECT ${ENTITIES[ref].title} FROM ${ref} WHERE ${ref}.id=${idExpr})`;
 const visible = e => e.fields.filter(f => !f.hidden);
@@ -23,7 +22,7 @@ function selectSql(e, where) {
   return `SELECT ${cols.join(',')} FROM ${e.key} t WHERE ${where}`;
 }
 
-function list(u, e, q, forExport) {
+function list(u: any, e: any, q: any, forExport?: any) {
   const a = A.access(u, e);
   if (a.where === null) fail('You do not have access to this.', 403);
   const conds = [];
@@ -43,7 +42,7 @@ function list(u, e, q, forExport) {
   }
   const w = conds.length ? ' WHERE ' + conds.join(' AND ') : '';
   const base = `FROM (${selectSql(e, a.where)})${w}`;
-  const sf = fields.find(f => f.name === q.get('sort'));
+  const sf: any = fields.find(f => f.name === q.get('sort'));
   const sort = sf ? (sf.ref ? sf.name + '__label' : sf.name) : e.sort || 'id';
   const desc = sf ? q.get('dir') === 'desc' : e.sort ? !!e.desc : true;
   const size = forExport ? 50000 : Math.min(200, Math.max(1, Number(q.get('size')) || 25));
@@ -72,7 +71,7 @@ function coerce(f, v) {
     }
     case 'bool': return v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0;
     case 'date':
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(new Date(v)) || new Date(v).toISOString().slice(0, 10) !== v) fail(`${f.label} must be a valid date.`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(new Date(v).getTime()) || new Date(v).toISOString().slice(0, 10) !== v) fail(`${f.label} must be a valid date.`);
       return v;
     case 'time':
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) fail(`${f.label} must be a time such as 09:30.`);
@@ -104,13 +103,13 @@ function coerce(f, v) {
 
 function save(u, e, id, body) {
   const a = A.access(u, e);
-  const old = id ? (one(u, e, id), get(`SELECT * FROM ${e.key} WHERE id=?`, id)) : null;
+  const old: any = id ? (one(u, e, id), get(`SELECT * FROM ${e.key} WHERE id=?`, id)) : null;
   const owner = old && e.ownerEdit && old[e.ownerEdit] === u.id;
   if (id ? !(a.full ? a.edit : e.ownerEdit ? owner : a.edit) : !a.create) fail('You do not have permission to do this.', 403);
   const allowed = a.full || owner ? null : id ? a.rule.edit || [] : a.rule.create || [];
   if (old && !a.full && a.rule && a.rule.editWhen) {
     for (const [k, v] of Object.entries(a.rule.editWhen)) {
-      if (!v.includes(old[k])) fail('This can no longer be changed.');
+      if (!(v as any).includes(old[k])) fail('This can no longer be changed.');
     }
   }
   const r = old ? { ...old } : {};
@@ -186,10 +185,10 @@ function importRows(u, e, rows) {
       for (const f of e.fields) {
         const k = Object.keys(raw).find(k => [f.name, f.label.toLowerCase()].includes(k.trim().toLowerCase()));
         if (!k) continue;
-        let v = String(raw[k]).trim();
+        let v: any = String(raw[k]).trim();
         if (v === '') continue;
         if (f.ref) {
-          const m = refs[f.ref] ||= new Map(
+          const m: any = refs[f.ref] ||= new Map(
             all(`SELECT id, ${ENTITIES[f.ref].title} l, ${['code', 'roll_no', 'emp_no', 'name'].filter(c => ENTITIES[f.ref].fields.some(x => x.name === c)).map((c, j) => `${c} c${j}`).join(',') || 'NULL c0'} FROM ${f.ref}`)
               .flatMap(r => Object.entries(r).filter(([k, x]) => k !== 'id' && x).map(([, x]) => [String(x).toLowerCase(), r.id]))
           );
@@ -224,4 +223,4 @@ function options(u, ref) {
   return all(`SELECT t.id, (${e.title.replace(/\b(id)\b/g, 't.id')}) label FROM ${ref} t WHERE ${where}${extra ? ' AND ' + extra : ''} ORDER BY label LIMIT 5000`);
 }
 
-module.exports = { visible, selectSql, list, one, coerce, save, remove, importRows, options };
+export { visible, selectSql, list, one, coerce, save, remove, importRows, options };

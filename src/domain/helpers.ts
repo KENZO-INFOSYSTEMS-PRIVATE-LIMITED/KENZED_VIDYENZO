@@ -1,6 +1,5 @@
-'use strict';
-const { all, get, run, val, insert, update, next, today, money } = require('../core/db');
-const { fail, need } = require('../core/auth');
+import { all, get, run, val, insert, update, next, today, money } from '../core/db';
+import { fail, need } from '../core/auth';
 
 const year = () => today().slice(0, 4);
 const row = (t, id, what = 'record') => get(`SELECT * FROM ${t} WHERE id=?`, Number(id) || -1) || fail(`That ${what} no longer exists.`, 404);
@@ -18,7 +17,7 @@ const countOf = (sql, ...p) => Number(val(sql, ...p) || 0);
 const range = (r, a, b) => { if (r[a] && r[b] && r[b] < r[a]) fail('The end cannot be before the start.'); };
 
 /* ---------- Shared services ---------- */
-function notify(userIds, title, body, link) {
+function notify(userIds: any[], title: string, body: string, link?: string) {
   for (const id of new Set(userIds.filter(Boolean))) {
     run('INSERT INTO notifications(user_id,title,body,link) VALUES(?,?,?,?)', id, title, body || '', link || '');
   }
@@ -57,7 +56,7 @@ const grade = pct => GRADES.find(g => pct >= g[0]);
 function results(studentId) {
   const rows = all(`SELECT c.id course_id,c.code,c.name,c.credits,c.semester, sum(CASE WHEN m.absent=1 THEN 0 ELSE m.marks/x.max_marks*x.weight END)*1.0/sum(x.weight)*100 pct, count(*) exams
     FROM marks m JOIN exams x ON x.id=m.exam_id JOIN courses c ON c.id=x.course_id WHERE m.student_id=? AND x.published=1 GROUP BY c.id ORDER BY c.semester,c.code`, studentId);
-  const sem = {};
+  const sem: any = {};
   let cr = 0, pts = 0, earned = 0;
   for (const r of rows) {
     r.pct = Math.round(r.pct * 10) / 10;
@@ -72,7 +71,7 @@ function results(studentId) {
     pts += r.credits * r.points;
     if (r.points) earned += r.credits;
   }
-  const semesters = Object.values(sem).map(s => ({ semester: s.semester, courses: s.courses, credits: s.credits, sgpa: Math.round(s.pts / s.credits * 100) / 100 }));
+  const semesters = Object.values(sem as any[]).map((s: any) => ({ semester: s.semester, courses: s.courses, credits: s.credits, sgpa: Math.round(s.pts / s.credits * 100) / 100 }));
   return { semesters, cgpa: cr ? Math.round(pts / cr * 100) / 100 : null, earned };
 }
 
@@ -129,7 +128,7 @@ function openSurveys(u) {
     .map(s => ({ ...s, questions: all('SELECT id,question,kind FROM survey_questions WHERE survey_id=? ORDER BY position,id', s.id) }));
 }
 
-module.exports = {
+export {
   year,
   row,
   positive,

@@ -1,17 +1,17 @@
-'use strict';
 
 class Fail extends Error {
-  constructor(status, msg) {
+  status: number;
+  constructor(status: number, msg: string) {
     super(msg);
     this.status = status;
   }
 }
 
-const fail = (msg, status = 400) => {
+const fail = (msg: string, status = 400): never => {
   throw new Fail(status, msg);
 };
 
-function friendly(e) {
+function friendly(e: any) {
   if (e instanceof Fail) return { status: e.status, message: e.message };
   if (/UNIQUE constraint failed/.test(e.message)) {
     const cols = e.message.split(': ')[1].split(', ').map(c => c.split('.')[1].replace(/_id$/, '').replace(/_/g, ' '));
@@ -24,4 +24,4 @@ function friendly(e) {
   return { status: 500, message: 'Something went wrong on the server. Please try again.' };
 }
 
-module.exports = { Fail, fail, friendly };
+export { Fail, fail, friendly };

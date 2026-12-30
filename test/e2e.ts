@@ -1,31 +1,35 @@
-'use strict';
 /* End-to-end checks against a real server on a throwaway database. Run: npm test */
-const { spawn } = require('node:child_process');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vidyenzo-test-')), PORT = 4699, BASE = `http://127.0.0.1:${PORT}`;
-const { MODULES } = require('../src/domain/model');
+import { MODULES } from '../src/domain/model';
 let pass = 0, bad = 0;
-const ok = (c, name, info) => { if (c) pass++; else { bad++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); } };
+const ok = (c: any, name: string, info?: any) => { if (c) pass++; else { bad++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); } };
 class Client {
-  async req(p, method = 'GET', body) {
+  c: any;
+  me: any;
+  async req(p: string, method = 'GET', body?: any): Promise<any> {
     const raw = body instanceof Uint8Array;
     const r = await fetch(BASE + p, { method, headers: { 'X-Vidyenzo': '1', ...(body && !raw ? { 'Content-Type': 'application/json' } : {}), ...(this.c ? { Cookie: this.c } : {}) }, body: raw ? body : body && JSON.stringify(body) });
     const sc = r.headers.get('set-cookie'); if (sc) this.c = sc.split(';')[0];
     const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = t; } return { s: r.status, d };
   }
-  get(e, q = '') { return this.req(`/api/e/${e}${q}`); }
+  get(e: string, q = ''): Promise<any> { return this.req(`/api/e/${e}${q}`); }
   add(e, b) { return this.req(`/api/e/${e}`, 'POST', b); }
   put(e, id, b) { return this.req(`/api/e/${e}/${id}`, 'PUT', b); }
   act(n, b = {}) { return this.req('/api/action/' + n, 'POST', b); }
 }
 const as = async role => { const c = new Client(), r = await c.req('/api/demo-login', 'POST', { role }); ok(r.s === 200, 'login ' + role, r.d); c.me = (await c.req('/api/boot')).d; return c; };
 const D = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const yes = (r, n) => { ok(r.s === 200, n, r.d); return r.d; };
-const no = (r, n, s) => ok(s ? r.s === s : r.s >= 400 && r.s < 500, n + ' should be refused', r);
-const rawGet = p => new Promise(done => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => done({ s: r.statusCode, t })); }));
+const yes = (r: any, n: string) => { ok(r.s === 200, n, r.d); return r.d; };
+const no = (r: any, n: string, s?: any) => ok(s ? r.s === s : r.s >= 400 && r.s < 500, n + ' should be refused', r);
+const rawGet = (p: string): Promise<any> => new Promise(done => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => done({ s: r.statusCode, t })); }));
 
 async function main() {
-  const anon = new Client(), roles = ['admin', 'principal', 'registrar', 'accounts', 'faculty', 'hr', 'librarian', 'warden', 'medical', 'placement', 'frontdesk', 'student', 'applicant'], U = {};
+  const anon = new Client(), roles = ['admin', 'principal', 'registrar', 'accounts', 'faculty', 'hr', 'librarian', 'warden', 'medical', 'placement', 'frontdesk', 'student', 'applicant'], U: any = {};
   for (const r of roles) U[r] = await as(r);
   const { admin, registrar, accounts, faculty, hr, librarian, warden, medical, placement, frontdesk, student, applicant, principal } = U;
 
@@ -193,7 +197,7 @@ async function main() {
   // Completion: a diploma student clears dues and graduates
   let done = false; no(await registrar.act('completion.complete', { student_id: 1 }), 'graduating without clearance');
   for (const s of (await admin.get('students', '?q=DCA&size=50')).d.rows) {
-    const c = (await registrar.act('completion.check', { student_id: s.id })).d; if (c.checks.some((k, i) => i !== 1 && !k.ok)) continue;
+    const c = (await registrar.act('completion.check', { student_id: s.id })).d; if (c.checks.some((k: any, i: number) => i !== 1 && !k.ok)) continue;
     for (const i of (await admin.get('invoices', `?f_student_id=${s.id}`)).d.rows) if (i.balance) yes(await accounts.act('fees.pay', { id: i.id, amount: i.balance, mode: 'Cash' }), 'clear dues');
     yes(await registrar.act('completion.complete', { student_id: s.id }), 'graduate'); done = (await registrar.get('alumni', '?q=' + encodeURIComponent(s.name))).d.total === 1; break;
   } ok(done, 'graduate joins alumni');
@@ -208,6 +212,6 @@ async function main() {
   const vt = (await admin.get('audit_log', '?q=vote')).d.rows; ok(vt.length && vt.every(r => r.username === 'anonymous' && !r.record_id), 'audit does not name voters', vt); yes(await admin.act('batch.promote', { id: 1 }), 'promote batch');
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
-const srv = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT, HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
 srv.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); console.log(`${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0); });
 srv.stdout.on('data', async d => { if (!/running/.test(d)) return; try { await main(); } catch (e) { bad++; console.log(e); } srv.kill(); });

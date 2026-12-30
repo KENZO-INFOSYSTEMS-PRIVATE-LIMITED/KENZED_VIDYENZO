@@ -1,12 +1,11 @@
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { DATA, UPLOAD_TYPES, SECURITY_HEADERS } = require('../config');
-const { get, val, insert } = require('./db');
-const { ENTITIES } = require('../domain/model');
-const A = require('./auth');
-const { fail } = require('./errors');
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA, UPLOAD_TYPES, SECURITY_HEADERS } from '../config';
+import { get, val, insert } from './db';
+import { ENTITIES } from '../domain/model';
+import * as A from './auth';
+import { fail } from './errors';
 
 function saveFile(u, q, buf) {
   if (!buf.length) fail('That file is empty.');
@@ -61,4 +60,4 @@ function serveFile(res, u, fileId) {
   return fs.createReadStream(disk).pipe(res);
 }
 
-module.exports = { saveFile, mayReadFile, serveFile };
+export { saveFile, mayReadFile, serveFile };

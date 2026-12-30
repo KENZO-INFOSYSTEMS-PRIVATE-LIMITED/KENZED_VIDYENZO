@@ -1,12 +1,11 @@
-'use strict';
-const { all, val, tx, insert, setting, next, today } = require('../core/db');
-const { ENTITIES } = require('../domain/model');
-const A = require('../core/auth');
-const { fail } = require('../core/errors');
-const { coerce } = require('../core/repository');
-const { notify } = require('../domain/helpers');
+import { all, val, tx, insert, setting, next, today } from '../core/db';
+import { ENTITIES } from '../domain/model';
+import * as A from '../core/auth';
+import { fail } from '../core/errors';
+import { coerce } from '../core/repository';
+import { notify } from '../domain/helpers';
 
-const applyHits = new Map();
+const applyHits = new Map<string, any>();
 
 function apply(b, ip) {
   if (setting('admissions_open') !== '1') fail('Admissions are closed at the moment.');
@@ -15,7 +14,7 @@ function apply(b, ip) {
   if (h.n >= 10) fail('Too many applications from this connection. Try again later.', 429);
   A.checkStrength(b.password);
   const e = ENTITIES.applications;
-  const r = {};
+  const r: any = {};
   for (const n of ['name', 'email', 'phone', 'dob', 'gender', 'category', 'program_id', 'last_score', 'guardian_name', 'address']) {
     const f = e.fields.find(x => x.name === n);
     r[n] = coerce(f, b[n]);
@@ -36,4 +35,4 @@ function apply(b, ip) {
   });
 }
 
-module.exports = { apply };
+export { apply };

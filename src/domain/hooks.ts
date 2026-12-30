@@ -1,10 +1,9 @@
-'use strict';
-const { get, run, val, setting, next, today, now, addDays } = require('../core/db');
-const { fail } = require('../core/auth');
-const { year, row, positive, countOf, range, notify, studentUser, employeeUser, roster, post, results } = require('./helpers');
+import { get, run, val, setting, next, today, now, addDays } from '../core/db';
+import { fail } from '../core/auth';
+import { year, row, positive, countOf, range, notify, studentUser, employeeUser, roster, post, results } from './helpers';
 
 /* Entity lifecycle hooks: before(row, old, user) may change or reject the row; after(id, row, old, user); remove(old, user) */
-const hooks = {
+const hooks: Record<string, any> = {
   academic_years: { before: r => range(r, 'starts_on', 'ends_on'), after: (id, r) => { if (r.status === 'Current') run("UPDATE academic_years SET status='Closed' WHERE status='Current' AND id<>?", id); } },
   calendar_entries: { before: r => range(r, 'starts_on', 'ends_on') },
   timetable_slots: {
@@ -131,4 +130,4 @@ const hooks = {
   },
 };
 
-module.exports = hooks;
+export default hooks;

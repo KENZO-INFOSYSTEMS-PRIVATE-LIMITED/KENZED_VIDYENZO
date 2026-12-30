@@ -1,16 +1,15 @@
-'use strict';
-const { DatabaseSync } = require('node:sqlite');
-const fs = require('node:fs');
-const path = require('node:path');
-const { DATA } = require('../config');
-const { ENTITIES, PERMS } = require('../domain/model');
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA } from '../config';
+import { ENTITIES, PERMS } from '../domain/model';
 
 fs.mkdirSync(path.join(DATA, 'uploads'), { recursive: true });
 const db = new DatabaseSync(path.join(DATA, 'vidyenzo.db'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
 
-const cache = new Map();
-const prep = sql => {
+const cache = new Map<string, any>();
+const prep = (sql: string): any => {
   let s = cache.get(sql);
   if (!s) {
     s = db.prepare(sql);
@@ -19,14 +18,14 @@ const prep = sql => {
   }
   return s;
 };
-const clean = p => p.map(v => v === undefined ? null : typeof v === 'boolean' ? +v : v);
-const all = (sql, ...p) => prep(sql).all(...clean(p));
-const get = (sql, ...p) => prep(sql).get(...clean(p));
-const run = (sql, ...p) => prep(sql).run(...clean(p));
-const val = (sql, ...p) => { const r = get(sql, ...p); return r ? Object.values(r)[0] : undefined; };
+const clean = (p: any[]): any[] => p.map(v => v === undefined ? null : typeof v === 'boolean' ? +v : v);
+const all = (sql: string, ...p: any[]): any[] => prep(sql).all(...clean(p));
+const get = (sql: string, ...p: any[]): any => prep(sql).get(...clean(p));
+const run = (sql: string, ...p: any[]): any => prep(sql).run(...clean(p));
+const val = (sql: string, ...p: any[]): any => { const r = get(sql, ...p); return r ? Object.values(r)[0] : undefined; };
 
 let depth = 0;
-function tx(fn) {
+function tx(fn: () => any): any {
   const sp = 'sp' + depth;
   db.exec(depth ? `SAVEPOINT ${sp}` : 'BEGIN IMMEDIATE');
   depth++;
@@ -42,12 +41,12 @@ function tx(fn) {
   }
 }
 
-function insert(table, o) {
+function insert(table: string, o: Record<string, any>): number {
   const k = Object.keys(o);
   return Number(run(`INSERT INTO ${table}(${k.join(',')}) VALUES(${k.map(() => '?').join(',')})`, ...Object.values(o)).lastInsertRowid);
 }
 
-function update(table, id, o) {
+function update(table: string, id: any, o: Record<string, any>): void {
   const k = Object.keys(o);
   if (!k.length) return;
   run(`UPDATE ${table} SET ${k.map(x => x + '=?').join(',')} WHERE id=?`, ...Object.values(o), id);
@@ -87,8 +86,8 @@ tx(() => {
   }
 });
 
-const setting = (k, d = '') => val('SELECT value FROM settings WHERE key=?', k) ?? d;
-const setSetting = (k, v) => run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
+const setting = (k: string, d: any = ''): any => val('SELECT value FROM settings WHERE key=?', k) ?? d;
+const setSetting = (k: string, v: any) => run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
 /** Gap-free running numbers, e.g. next('INV-2026-', 5) -> INV-2026-00001 */
 function next(prefix, width = 4) {
   run('INSERT INTO counters VALUES(?,1) ON CONFLICT(name) DO UPDATE SET n=n+1', prefix);
@@ -101,4 +100,4 @@ const now = () => { const d = new Date(); return `${iso(d)} ${pad(d.getHours())}
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
 const money = n => Math.round((Number(n) || 0) * 100) / 100;
 
-module.exports = { db, DATA, all, get, run, val, tx, insert, update, setting, setSetting, next, today, now, addDays, iso, money };
+export { db, DATA, all, get, run, val, tx, insert, update, setting, setSetting, next, today, now, addDays, iso, money };

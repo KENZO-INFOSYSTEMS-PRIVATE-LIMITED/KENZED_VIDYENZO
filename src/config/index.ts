@@ -1,7 +1,7 @@
-'use strict';
-const path = require('node:path');
+import path from 'node:path';
 
-const ROOT = path.resolve(__dirname, '..', '..');
+// Compiled file is dist/src/config/index.js, so the project root is three levels up.
+const ROOT = path.resolve(__dirname, '..', '..', '..');
 const DATA = process.env.VIDYENZO_DATA || path.join(ROOT, 'data');
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -46,7 +46,7 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
 };
 
-module.exports = {
+export {
   ROOT,
   DATA,
   PUBLIC,

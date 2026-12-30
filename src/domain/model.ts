@@ -1,4 +1,3 @@
-'use strict';
 /*
  * Vidyenzo data model: the single source of truth for modules, tables, forms and access.
  *
@@ -64,14 +63,14 @@ const MODULES = [
   ['alumni', 'Alumni Management', 'Student life', 'Alumni network and contributions'],
   ['elections', 'Elections Management', 'Student life', 'Secret-ballot student elections', [['ballot', 'Vote & results', 0]]],
   ['survey', 'Survey and Feedback Management', 'Student life', 'Anonymous surveys and feedback', [['respond', 'Respond', 0], ['results', 'Results', 1]]],
-].map(([id, name, group, desc, views], i) => ({
-  id, n: i + 1, name, group, desc, views: (views || []).map(([vid, label, level]) => ({ id: vid, label, level })),
+].map(([id, name, group, desc, views]: any[], i: number): any => ({
+  id, n: i + 1, name, group, desc, views: (views || []).map(([vid, label, level]: any[]) => ({ id: vid, label, level })),
 }));
 
 const own = (extra = {}) => ({ student: { where: 't.student_id=:sid', own: 'student_id', ...extra } });
 const PUB = { any: { where: '1=1' } };
 
-const E = {
+const E: Record<string, any[]> = {
   /* ---------- Setup ---------- */
   campuses: ['setup', 'Campuses', 'name', 'code*! name*! city state phone:phone email:email affiliation address:long'],
   departments: ['setup', 'Departments', 'name', 'code*! name*! campus_id:ref(campuses) head_id:ref(employees)=Head status:select(Active|Inactive)', { pub: 1 }],
@@ -203,7 +202,7 @@ function parseFields(src) {
     const m = /^(\w+)([*!~^]*)(?::(\w+)(?:\(([^)]*)\))?)?(?:=(.+))?$/.exec(p);
     if (!m) throw new Error('Bad field: ' + p);
     const [, name, flags, type = 'text', args, label] = m;
-    const f = { name, type, label: label ? label.replace(/_/g, ' ') : humanise(name) };
+    const f: any = { name, type, label: label ? label.replace(/_/g, ' ') : humanise(name) };
     if (flags.includes('*')) f.req = 1;
     if (flags.includes('!')) f.unique = 1;
     if (flags.includes('~')) f.ro = 1;
@@ -214,12 +213,12 @@ function parseFields(src) {
   });
 }
 
-const ENTITIES = {};
+const ENTITIES: Record<string, any> = {};
 for (const [key, [module, label, title, fields, x = {}]] of Object.entries(E)) {
-  const e = { key, module, label, title, fields: parseFields(fields), ...x };
+  const e: any = { key, module, label, title, fields: parseFields(fields), ...x };
   e.actions = (x.actions || []).map(a => ({ ...a, form: a.form ? parseFields(a.form) : undefined }));
-  e.self = {};
-  for (const [kind, r] of Object.entries(x.self || {})) e.self[kind] = { ...r, create: r.create && r.create.split(' '), edit: r.edit && r.edit.split(' ') };
+  e.self = {} as any;
+  for (const [kind, r] of Object.entries(x.self || {}) as [string, any][]) e.self[kind] = { ...r, create: r.create && r.create.split(' '), edit: r.edit && r.edit.split(' ') };
   ENTITIES[key] = e;
 }
 for (const e of Object.values(ENTITIES)) for (const f of e.fields) if (f.ref && !ENTITIES[f.ref]) throw new Error(`${e.key}.${f.name} refers to missing ${f.ref}`);
@@ -230,7 +229,7 @@ const ROLES = {
   librarian: 'Librarian', warden: 'Hostel warden', medical: 'Medical officer', placement: 'Placement officer', frontdesk: 'Front desk & security',
   student: 'Student', applicant: 'Applicant',
 };
-const PERMS = {
+const PERMS: Record<string, any> = {
   registrar: { setup: 1, calendar: 2, enquiries: 2, admission: 2, students: 2, timetable: 2, attendance: 2, fees: 1, assignments: 1, exams: 2, completion: 2, certificates: 2, programs: 2, courses: 2, grievance: 2, discipline: 2, events: 2, obe: 2, scholarship: 2, campaigns: 2, analytics: 1, alumni: 2, elections: 2, survey: 2, messaging: 2, committee: 2, tasks: 2, studentapp: 1, facultyapp: 1 },
   accounts: { students: 1, programs: 1, fees: 2, accounting: 2, inventory: 2, scholarship: 2, analytics: 1 },
   hr: { employees: 2, hr: 2, tasks: 2, committee: 2, setup: 1 },
@@ -245,4 +244,4 @@ const PERMS = {
 PERMS.principal = Object.fromEntries(MODULES.map(m => [m.id, m.id === 'medical' ? 0 : 1]));
 PERMS.admin = Object.fromEntries(MODULES.map(m => [m.id, 2]));
 
-module.exports = { GROUPS, MODULES, ENTITIES, ROLES, PERMS, parseFields };
+export { GROUPS, MODULES, ENTITIES, ROLES, PERMS, parseFields };
