@@ -139,8 +139,7 @@ V.respond = async el => {
 V.results = async el => { const o = await options('surveys'); await askPairs(el, 'survey_id', 'Survey', o, [], 'Show results', async (out, b) => { const d = await act('survey.results', b); put(out, html`<p>${d.n} responses.${d.hidden ? ' Results of an anonymous survey appear after five responses, to protect the people who answered.' : ''}</p><div class="cols2">${d.questions.map(q => { const n = q.counts && q.counts.reduce((a, c) => a + c.value, 0); return panel(q.question, q.counts ? html`${bars(q.counts)}${q.kind === 'Rating 1-5' && n > 0 && html`<p>Average ${(q.counts.reduce((a, c) => a + c.label * c.value, 0) / n).toFixed(1)} of 5</p>`}` : listOr(q.texts, t => html`<li><span>${t}</span></li>`, 'No written answers.')); })}</div>`); }, { survey_id: o[0] && o[0].id }); };
 
 /* ---------- Portals ---------- */
-/* Phone home for students (design from StudentMobile): shown on narrow screens, fed by portal.student */
-const narrow = () => matchMedia('(max-width: 860px)').matches;
+/* Student home (design from StudentMobile), used on every screen size, fed by portal.student */
 const minsOf = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + m; };
 const ICON = {
   attendance: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', timetable: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
@@ -181,7 +180,7 @@ function wireMobileSearch(out) {
 V.student = async (el, q) => {
   const draw = async (out, b) => {
     const d = await act('portal.student', b), me = S.user.kind === 'student', L = (h, t) => me ? html`<a href="${h}">${t}</a>` : t;
-    if (me && narrow()) { put(out, studentMobile(d)); wireMobileSearch(out); return; }
+    if (me) { put(out, studentMobile(d)); wireMobileSearch(out); return; }
     put(out, html`<div class="hello"><h2>${me ? `Hello, ${d.student.name.split(' ')[0]}` : d.student.name}</h2><p>${d.student.program} · Semester ${d.student.semester} · ${d.student.roll_no}</p></div>${(d.votes > 0 || d.surveys > 0) && html`<p class="nudge">${d.votes > 0 && html`Voting is open. <a href="#/m/elections/ballot">Cast your vote</a>. `}${d.surveys > 0 && html`A survey is waiting. <a href="#/m/survey/respond">Give feedback</a>.`}</p>`}
     <div class="kpis"><div><span>Attendance</span><b>${d.attendance === null ? '–' : d.attendance + '%'}</b>${d.attendance !== null && d.attendance < d.min && html`<small class="chip bad">Below ${d.min}%</small>`}</div>${(me || d.cgpa !== null) && html`<div><span>CGPA</span><b>${d.cgpa ?? '–'}</b></div>`}${d.due !== null && html`<div><span>Fees due</span><b>${inr(d.due)}</b></div>`}<div><span>Books on loan</span><b>${d.loans.length}</b></div></div>
     <div class="cols2">${panel(`Classes today, ${d.day}`, listOr(d.classes, c => html`<li><span><b>${c.course}</b><br>${c.room} · ${c.faculty}</span><small>${c.start_time}–${c.end_time}</small></li>`, 'No classes today.'))}${panel('Assignments to submit', listOr(d.assignments, a => html`<li>${L('#/m/assignments/submissions', html`<span><b>${a.title}</b><br>${a.code}</span>`)}<small>Due ${fdate(a.due_on)}</small></li>`, 'Nothing to submit.'))}${panel('Coming up', listOr(d.upcoming, u => html`<li><span>${u.title}</span><small>${fdate(u.starts_on)}</small></li>`, 'No upcoming entries.'))}${d.loans.length > 0 && panel('Library books', listOr(d.loans, l => html`<li><span>${l.title}</span><small>Due ${fdate(l.due_on)}</small></li>`, ''))}
