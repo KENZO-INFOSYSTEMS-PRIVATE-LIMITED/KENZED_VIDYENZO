@@ -1,0 +1,63 @@
+'use strict';
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const DATA = process.env.VIDYENZO_DATA || path.join(ROOT, 'data');
+const PUBLIC = path.join(ROOT, 'public');
+
+const PORT = Number(process.env.PORT || 4600);
+const HOST = process.env.HOST || '127.0.0.1';
+const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+const HTTPS = process.env.HTTPS === '1'; // set when a TLS proxy sits in front, so cookies are marked Secure
+const ALLOW_DEMO = process.env.ALLOW_DEMO === '1';
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+
+const STATIC_MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+};
+
+const UPLOAD_TYPES = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip',
+};
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+};
+
+module.exports = {
+  ROOT,
+  DATA,
+  PUBLIC,
+  PORT,
+  HOST,
+  LOOPBACK,
+  HTTPS,
+  ALLOW_DEMO,
+  MAX_UPLOAD_BYTES,
+  MAX_JSON_BYTES,
+  STATIC_MIME,
+  UPLOAD_TYPES,
+  SECURITY_HEADERS,
+};

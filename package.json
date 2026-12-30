@@ -1,9 +1,32 @@
 {
   "name": "vidyenzo",
   "version": "1.0.0",
-  "description": "Education ERP by Kenzo Infosystems Private Limited",
+  "description": "Education ERP by Kenzo Infosystems Private Limited (Next.js + NestJS monorepo)",
   "author": "Kenzo Infosystems Private Limited",
   "private": true,
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.js", "test": "node test/e2e.js" }
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace @vidyenzo/shared run build",
+    "build:api": "npm --workspace @vidyenzo/api run build",
+    "build:web": "npm --workspace @vidyenzo/web run build",
+    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "dev:api": "npm --workspace @vidyenzo/api run dev",
+    "dev:web": "npm --workspace @vidyenzo/web run dev",
+    "dev": "npm run build:shared && concurrently -n api,web -c green,cyan \"npm run dev:api\" \"npm run dev:web\"",
+    "start:api": "npm --workspace @vidyenzo/api run start",
+    "start:web": "npm --workspace @vidyenzo/web run start",
+    "start": "concurrently -n api,web -c green,cyan \"npm run start:api\" \"npm run start:web\"",
+    "init": "npm --workspace @vidyenzo/api run init --",
+    "test": "node test/e2e.js"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3"
+  }
 }

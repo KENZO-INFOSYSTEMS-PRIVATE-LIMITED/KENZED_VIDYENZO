@@ -3,7 +3,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vidyenzo-test-')), PORT = 4699, BASE = `http://127.0.0.1:${PORT}`;
-const { MODULES } = require('../lib/model');
+const { MODULES } = require('../src/domain/model');
 let pass = 0, bad = 0;
 const ok = (c, name, info) => { if (c) pass++; else { bad++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); } };
 class Client {
@@ -206,6 +206,6 @@ async function main() {
   const vt = (await admin.get('audit_log', '?q=vote')).d.rows; ok(vt.length && vt.every(r => r.username === 'anonymous' && !r.record_id), 'audit does not name voters', vt); yes(await admin.act('batch.promote', { id: 1 }), 'promote batch');
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
-const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT, HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT, HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
 srv.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); console.log(`${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0); });
 srv.stdout.on('data', async d => { if (!/running/.test(d)) return; try { await main(); } catch (e) { bad++; console.log(e); } srv.kill(); });
