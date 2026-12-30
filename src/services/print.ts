@@ -1,8 +1,7 @@
-'use strict';
 /* Printable documents, certificate verification and the Tally export */
-const { all, get, setting, today, addDays } = require('../core/db');
-const { fail, need, level } = require('../core/auth');
-const { results } = require('../domain/helpers');
+import { all, get, setting, today, addDays } from '../core/db';
+import { fail, need, level } from '../core/auth';
+import { results } from '../domain/helpers';
 
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const rs = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -73,4 +72,4 @@ function tally(from, to) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>All Masters</REPORTNAME></REQUESTDESC><REQUESTDATA>\n${[...led, ...v].join('\n')}\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 }
 
-module.exports = { render, verify, tally };
+export { render, verify, tally };

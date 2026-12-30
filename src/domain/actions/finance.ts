@@ -1,9 +1,8 @@
-'use strict';
-const { all, get, insert, update, next, today, money } = require('../../core/db');
-const { fail, need } = require('../../core/auth');
-const { year, row, positive, countOf, notify, studentUser, post, refreshInvoice, invoiceStudent } = require('../helpers');
+import { all, get, insert, update, next, today, money } from '../../core/db';
+import { fail, need } from '../../core/auth';
+import { year, row, positive, countOf, notify, studentUser, post, refreshInvoice, invoiceStudent } from '../helpers';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'fees.generate'(b, u) {
     need(u, 'fees');
     const fs = row('fee_structures', b.id);

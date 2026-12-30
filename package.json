@@ -12,20 +12,23 @@
     "apps/*"
   ],
   "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && node dist/src/server.js",
+    "init": "node dist/scripts/init.js",
+    "test": "npm run build && node dist/test/e2e.js",
+    "build:apps": "npm run build:shared && npm run build:api && npm run build:web",
     "build:shared": "npm --workspace @vidyenzo/shared run build",
     "build:api": "npm --workspace @vidyenzo/api run build",
     "build:web": "npm --workspace @vidyenzo/web run build",
-    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "dev:apps": "npm run build:shared && concurrently -n api,web -c green,cyan \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm --workspace @vidyenzo/api run dev",
     "dev:web": "npm --workspace @vidyenzo/web run dev",
-    "dev": "npm run build:shared && concurrently -n api,web -c green,cyan \"npm run dev:api\" \"npm run dev:web\"",
+    "start:apps": "concurrently -n api,web -c green,cyan \"npm run start:api\" \"npm run start:web\"",
     "start:api": "npm --workspace @vidyenzo/api run start",
-    "start:web": "npm --workspace @vidyenzo/web run start",
-    "start": "concurrently -n api,web -c green,cyan \"npm run start:api\" \"npm run start:web\"",
-    "init": "npm --workspace @vidyenzo/api run init --",
-    "test": "node test/e2e.js"
+    "start:web": "npm --workspace @vidyenzo/web run start"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "concurrently": "^10.1.0",
     "typescript": "^5.9.3"
   }

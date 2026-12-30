@@ -1,15 +1,16 @@
+import { seed } from './db/seed';
 'use strict';
 /* Vidyenzo: education ERP by Kenzo Infosystems Private Limited. Needs Node.js 24 or newer and no packages. */
-const http = require('node:http');
-const { PORT, HOST, LOOPBACK, ALLOW_DEMO } = require('./config');
-const { val, setting } = require('./core/db');
-const { friendly } = require('./core/errors');
-const { send } = require('./core/http');
-const { handle } = require('./routes/router');
+import http from 'node:http';
+import { PORT, HOST, LOOPBACK, ALLOW_DEMO } from './config';
+import { val, setting } from './core/db';
+import { friendly } from './core/errors';
+import { send } from './core/http';
+import { handle } from './routes/router';
 
 if (!val('SELECT 1 FROM users')) {
   console.log('Creating the demo institute...');
-  require('./db/seed').seed();
+  seed();
 }
 if (setting('demo') === '1' && !LOOPBACK && !ALLOW_DEMO) {
   console.error('This database holds demo logins with a published password, so it only runs on this computer.\nCreate a real database with "node scripts/init.js", or set ALLOW_DEMO=1 to accept the risk.');

@@ -1,11 +1,10 @@
-'use strict';
-const crypto = require('node:crypto');
-const { all, run, val, insert, update } = require('../../core/db');
-const { fail, need } = require('../../core/auth');
-const { row, countOf, notify, audience, contact, queue, openSurveys } = require('../helpers');
-const { flushOutbox } = require('../../services/integrations');
+import crypto from 'node:crypto';
+import { all, run, val, insert, update } from '../../core/db';
+import { fail, need } from '../../core/auth';
+import { row, countOf, notify, audience, contact, queue, openSurveys } from '../helpers';
+import { flushOutbox } from '../../services/integrations';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   /* Elections: only a running total and a separate "has voted" list are stored, so a vote cannot be traced to a person */
   'election.open'(b, u) {
     need(u, 'elections');

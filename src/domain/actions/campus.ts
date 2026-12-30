@@ -1,15 +1,14 @@
-'use strict';
-const { all, run, val, insert, update, setting, today, now, addDays, money } = require('../../core/db');
-const { fail, need } = require('../../core/auth');
-const { row, notify, studentUser } = require('../helpers');
-const { kohaFetch } = require('../../services/integrations');
+import { all, run, val, insert, update, setting, today, now, addDays, money } from '../../core/db';
+import { fail, need } from '../../core/auth';
+import { row, notify, studentUser } from '../helpers';
+import { kohaFetch } from '../../services/integrations';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'library.return'(b, u) {
     need(u, 'library');
     const l = row('loans', b.id);
     if (l.status !== 'Issued') fail('Already returned.');
-    const late = Math.max(0, Math.round((new Date(today()) - new Date(l.due_on)) / 864e5));
+    const late = Math.max(0, Math.round((+new Date(today()) - +new Date(l.due_on)) / 864e5));
     const fine = money(late * Number(setting('fine_per_day', 2)));
     update('loans', l.id, { status: 'Returned', returned_on: today(), fine });
     run('UPDATE books SET available=available+1 WHERE id=?', l.book_id);

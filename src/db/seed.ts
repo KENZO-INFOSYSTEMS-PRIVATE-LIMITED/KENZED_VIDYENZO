@@ -1,9 +1,8 @@
-'use strict';
 /* base(): what every database needs. seed(): a fictional institute with data in every module. */
-const { tx, insert, run, all, get, update, setSetting, today, addDays } = require('../core/db');
-const { createUser } = require('../core/auth');
-const hooks = require('../domain/hooks');
-const { actions } = require('../domain/actions');
+import { tx, insert, run, all, get, update, setSetting, today, addDays } from '../core/db';
+import { createUser } from '../core/auth';
+import hooks from '../domain/hooks';
+import { actions } from '../domain/actions';
 
 const DEMO_PASSWORD = 'Vidyenzo@123';
 
@@ -17,13 +16,13 @@ function seed() {
   let x = 20261; const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647, int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = a => a[Math.floor(rnd() * a.length)];
   const T = today(), D = n => addDays(T, n), Y = Number(T.slice(0, 4)), sys = { id: null, role: 'admin', kind: 'employee', perms: new Proxy({}, { get: () => 2 }) };
   // Runs the same business rules as the app, so demo data is always consistent
-  const add = (t, o) => { const r = { ...o }, h = hooks[t] || {}; if (h.before) h.before(r, null, sys); const id = insert(t, r); if (h.after) h.after(id, r, null, sys); return id; };
+  const add = (t: string, o: any): any => { const r = { ...o }, h = hooks[t] || {}; if (h.before) h.before(r, null, sys); const id = insert(t, r); if (h.after) h.after(id, r, null, sys); return id; };
 
   tx(() => {
     base();
     for (const [k, v] of Object.entries({ demo: 1, institute_name: 'Sarayu Institute of Technology & Management', institute_address: '14 Knowledge Park Road, Sarayu Nagar (demo institute)', institute_phone: '+91 00000 00000', institute_email: 'office@sarayu.example' })) setSetting(k, v);
     const campus = add('campuses', { code: 'MAIN', name: 'Main campus', city: 'Sarayu Nagar', state: 'Demo State', affiliation: 'Demo Technical University' });
-    const dep = {}; for (const [c, n] of [['CSE', 'Computer Science'], ['ECE', 'Electronics'], ['MGT', 'Management'], ['SCI', 'Applied Sciences'], ['ADM', 'Administration']]) dep[c] = add('departments', { code: c, name: n, campus_id: campus, status: 'Active' });
+    const dep: any = {}; for (const [c, n] of [['CSE', 'Computer Science'], ['ECE', 'Electronics'], ['MGT', 'Management'], ['SCI', 'Applied Sciences'], ['ADM', 'Administration']]) dep[c] = add('departments', { code: c, name: n, campus_id: campus, status: 'Active' });
     const ay = add('academic_years', { name: `${Y}-${String(Y + 1).slice(2)}`, starts_on: D(-150), ends_on: D(200), status: 'Current' });
     const rooms = [['A-101', 'Classroom', 60], ['A-102', 'Classroom', 60], ['A-201', 'Classroom', 60], ['B-Lab 1', 'Lab', 40], ['B-Lab 2', 'Lab', 40], ['Seminar Hall', 'Seminar hall', 150], ['Main Auditorium', 'Auditorium', 500]].map(([name, kind, capacity]) => add('rooms', { name, building: name[0] === 'B' ? 'Block B' : 'Block A', kind, capacity, status: 'Available' }));
 
@@ -31,7 +30,7 @@ function seed() {
       ['Anita Deshmukh', 'ADM', 'Principal', 'principal', 165000], ['Rohan Mehta', 'ADM', 'System administrator', 'admin', 78000], ['Kavita Nair', 'ADM', 'Registrar', 'registrar', 92000], ['Suresh Pillai', 'ADM', 'Accounts officer', 'accounts', 70000], ['Farah Khan', 'ADM', 'HR officer', 'hr', 68000],
       ['Vikram Rao', 'CSE', 'Professor', 'faculty', 128000], ['Meera Iyer', 'CSE', 'Associate Professor', 'faculty', 104000], ['Arjun Bose', 'ECE', 'Assistant Professor', 'faculty', 82000], ['Neha Kulkarni', 'MGT', 'Associate Professor', 'faculty', 99000], ['Imran Sheikh', 'SCI', 'Assistant Professor', 'faculty', 80000], ['Divya Menon', 'CSE', 'Assistant Professor', 'faculty', 81000],
       ['Joseph Thomas', 'ADM', 'Librarian', 'librarian', 56000], ['Lakshmi Reddy', 'ADM', 'Hostel warden', 'warden', 48000], ['Dr. Sana Qureshi', 'ADM', 'Medical officer', 'medical', 88000], ['Karan Malhotra', 'ADM', 'Placement officer', 'placement', 74000], ['Pooja Verma', 'ADM', 'Front office executive', 'frontdesk', 36000],
-    ].map(([name, d, designation, role, pay], i) => {
+    ].map(([name, d, designation, role, pay]: any[], i: number) => {
       const email = `${name.replace('Dr. ', '').toLowerCase().replace(' ', '.')}@sarayu.example`;
       const id = add('employees', { name, email, phone: `+91 90000 1${String(i).padStart(4, '0')}`, department_id: dep[d], designation, kind: role === 'faculty' ? 'Teaching' : 'Non-teaching', joined_on: D(-int(400, 3000)), basic_pay: pay, allowances: Math.round(pay * .2), deductions: Math.round(pay * .1), bank_account: String(1000 + i * 37), status: 'Active' });
       const user = createUser({ username: email, name, role, employee_id: id, password: DEMO_PASSWORD }).id; return { id, user, role, name };
@@ -60,8 +59,8 @@ function seed() {
 
     const F = ['Aarav', 'Aditi', 'Ananya', 'Dev', 'Diya', 'Harsh', 'Ishaan', 'Isha', 'Kabir', 'Kriti', 'Manav', 'Maya', 'Nikhil', 'Nisha', 'Omkar', 'Priya', 'Rahul', 'Riya', 'Sahil', 'Sneha', 'Tanvi', 'Tushar', 'Varun', 'Zoya'], women = new Set(['Aditi', 'Ananya', 'Diya', 'Isha', 'Kriti', 'Maya', 'Nisha', 'Priya', 'Riya', 'Sneha', 'Tanvi', 'Zoya']);
     const L = ['Sharma', 'Patel', 'Singh', 'Das', 'Joshi', 'Gupta', 'Fernandes', 'Ansari', 'Chauhan', 'Naidu', 'Banerjee', 'Kaur', 'Mishra', 'Shetty'], used = new Set();
-    const person = () => { for (;;) { const f = pick(F), n = `${f} ${pick(L)}`; if (!used.has(n)) { used.add(n); return { name: n, email: n.toLowerCase().replace(' ', '.') + '@student.example', gender: women.has(f) ? 'Female' : 'Male' }; } } };
-    const S = []; for (const b of B) for (let i = 0; i < b.n; i++) { const p = person(); S.push({ ...p, c: b.c, ability: 45 + rnd() * 48, id: add('students', { ...p, phone: `+91 98000 ${String(20000 + S.length)}`, batch_id: b.id, dob: `${Y - int(18, 23)}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`, category: pick(['General', 'General', 'OBC', 'SC', 'ST', 'EWS']), blood_group: pick(['A+', 'B+', 'O+', 'AB+', 'O-']), guardian_name: `${pick(['Ramesh', 'Sunita', 'Mahesh', 'Geeta'])} ${p.name.split(' ')[1]}`, guardian_phone: `+91 97000 ${String(30000 + S.length)}`, address: 'Demo address', admitted_on: D(-150), status: 'Active' }) }); }
+    const person = (): any => { for (;;) { const f = pick(F), n = `${f} ${pick(L)}`; if (!used.has(n)) { used.add(n); return { name: n, email: n.toLowerCase().replace(' ', '.') + '@student.example', gender: women.has(f) ? 'Female' : 'Male' }; } } };
+    const S: any[] = []; for (const b of B) for (let i = 0; i < b.n; i++) { const p = person(); S.push({ ...p, c: b.c, ability: 45 + rnd() * 48, id: add('students', { ...p, phone: `+91 98000 ${String(20000 + S.length)}`, batch_id: b.id, dob: `${Y - int(18, 23)}-${String(int(1, 12)).padStart(2, '0')}-${String(int(1, 28)).padStart(2, '0')}`, category: pick(['General', 'General', 'OBC', 'SC', 'ST', 'EWS']), blood_group: pick(['A+', 'B+', 'O+', 'AB+', 'O-']), guardian_name: `${pick(['Ramesh', 'Sunita', 'Mahesh', 'Geeta'])} ${p.name.split(' ')[1]}`, guardian_phone: `+91 97000 ${String(30000 + S.length)}`, address: 'Demo address', admitted_on: D(-150), status: 'Active' }) }); }
     // Logins for the first five students of each batch (password hashing is deliberately slow)
     for (const b of B) for (const s of S.filter(s => s.c === b.c).slice(0, 5)) s.user = createUser({ username: get('SELECT roll_no FROM students WHERE id=?', s.id).roll_no, name: s.name, role: 'student', student_id: s.id, password: DEMO_PASSWORD }).id;
     const st = i => S[i].id;
@@ -71,15 +70,15 @@ function seed() {
 
     // Exams and marks. DCA students have finished, so they carry full weight.
     for (const c of C) {
-      const list = c.p === 'DCA' ? [['Internal', 40, 40, -40, 1], ['End-term', 60, 60, -12, 1]] : [['Mid-term', 50, 30, -25, 1], ['End-term', 100, 60, 21, 0]];
-      for (const [kind, max_marks, weight, off, pub] of list) {
+      const list: any[] = c.p === 'DCA' ? [['Internal', 40, 40, -40, 1], ['End-term', 60, 60, -12, 1]] : [['Mid-term', 50, 30, -25, 1], ['End-term', 100, 60, 21, 0]];
+      for (const [kind, max_marks, weight, off, pub] of list as any[]) {
         const id = add('exams', { name: `${c.code} ${kind}`, course_id: c.id, kind, held_on: D(off), start_time: '10:00', room_id: rooms[5], max_marks, weight, published: 0 });
         if (pub) { for (const s of S.filter(s => s.c === c.p)) insert('marks', { exam_id: id, student_id: s.id, marks: Math.max(c.p === 'DCA' ? Math.ceil(max_marks * .42) : 0, Math.min(max_marks, Math.round(max_marks * (s.ability + int(-10, 9)) / 100))), absent: 0 }); update('exams', id, { published: 1 }); }
       }
     }
     // OBE
-    const pos = ['Engineering knowledge', 'Problem analysis', 'Design of solutions', 'Modern tool usage', 'Communication'].map((s, i) => add('outcomes', { kind: 'PO', code: `PO${i + 1}`, statement: s, program_id: P.BTC }));
-    for (const [code, list] of [['CS301', ['Explain linear and non-linear structures', 'Analyse the cost of an algorithm', 'Choose a structure for a given problem']], ['CS302', ['Model data with ER diagrams', 'Write SQL for common tasks', 'Normalise a schema']]]) { const ex = get('SELECT id FROM exams WHERE course_id=? AND published=1', cid(code)).id; list.forEach((s, i) => { const co = add('outcomes', { kind: 'CO', code: `${code}.${i + 1}`, statement: s, course_id: cid(code) }); add('exam_outcomes', { exam_id: ex, co_id: co }); [0, 1, 2].forEach(k => add('outcome_map', { co_id: co, po_id: pos[(i + k) % 5], strength: String(3 - k) })); }); }
+    const pos: any[] = ['Engineering knowledge', 'Problem analysis', 'Design of solutions', 'Modern tool usage', 'Communication'].map((s, i) => add('outcomes', { kind: 'PO', code: `PO${i + 1}`, statement: s, program_id: P.BTC }));
+    for (const [code, list] of <any[]>[['CS301', ['Explain linear and non-linear structures', 'Analyse the cost of an algorithm', 'Choose a structure for a given problem']], ['CS302', ['Model data with ER diagrams', 'Write SQL for common tasks', 'Normalise a schema']]]) { const ex = get('SELECT id FROM exams WHERE course_id=? AND published=1', cid(code)).id; (list as any[]).forEach((s: any, i: number) => { const co = add('outcomes', { kind: 'CO', code: `${code}.${i + 1}`, statement: s, course_id: cid(code) }); add('exam_outcomes', { exam_id: ex, co_id: co }); [0, 1, 2].forEach(k => add('outcome_map', { co_id: co, po_id: pos[(i + k) % 5], strength: String(3 - k) })); }); }
     // Assignments
     [['CS301', 'Implement a balanced tree', 6], ['CS302', 'ER model for a clinic', -2], ['EC301', 'Fourier series worksheet', 4], ['MB101', 'Case study: a family business', 9], ['CS303', 'Process scheduling report', 11]].forEach(([c, title, off]) => { const id = add('assignments', { title, course_id: cid(c), due_on: D(off), max_marks: 20, instructions: 'Submit one document. Show your working.' }); for (const s of S.filter(s => s.c === C.find(k => k.id === cid(c)).p).slice(1, 8)) { const g = rnd() < .5; insert('submissions', { assignment_id: id, student_id: s.id, answer: 'Demo submission text.', submitted_on: D(-1), status: g ? 'Graded' : 'Submitted', marks: g ? int(9, 20) : null, feedback: g ? 'Clear working.' : null }); } });
 
@@ -119,7 +118,7 @@ function seed() {
     [[cm, { employee_id: by('warden'), role: 'Member' }], [cm, { student_id: st(3), role: 'Student representative' }], [cq, { employee_id: iyer, role: 'Secretary' }]].forEach(([committee_id, o]) => add('committee_members', { committee_id, ...o })); add('committee_meetings', { committee_id: cm, held_on: D(-20), agenda: 'Orientation plan', minutes: 'Posters and helpline agreed.', decisions: 'Weekly hostel rounds.', status: 'Held' }); add('committee_meetings', { committee_id: cq, held_on: D(8), agenda: 'Review course outcomes', status: 'Scheduled' });
 
     // Inventory
-    const vn = add('vendors', { name: 'Demo Supplies Co.', contact_person: 'Demo contact', phone: '+91 94000 00000' }); [['PAP-A4', 'A4 paper', 'Stationery', 'ream', 20, 260, 60], ['MRK-01', 'Whiteboard marker', 'Stationery', 'pc', 40, 22, 35], ['HDMI-2', 'HDMI cable', 'IT', 'pc', 5, 350, 12], ['BRD-UNO', 'Microcontroller board', 'Lab', 'pc', 10, 900, 30], ['FB-05', 'Football', 'Sports', 'pc', 4, 750, 3]].forEach(([sku, name, category, unit, reorder_level, unit_cost, q]) => { const i = add('items', { sku, name, category, unit, reorder_level, unit_cost, location: 'Central store' }); add('stock_moves', { date: D(-30), item_id: i, kind: 'Receipt', quantity: q, vendor_id: vn, reference: 'Opening order' }); if (q > 10) add('stock_moves', { date: D(-6), item_id: i, kind: 'Issue', quantity: Math.round(q / 4), department_id: dep.CSE }); });
+    const vn = add('vendors', { name: 'Demo Supplies Co.', contact_person: 'Demo contact', phone: '+91 94000 00000' }); [['PAP-A4', 'A4 paper', 'Stationery', 'ream', 20, 260, 60], ['MRK-01', 'Whiteboard marker', 'Stationery', 'pc', 40, 22, 35], ['HDMI-2', 'HDMI cable', 'IT', 'pc', 5, 350, 12], ['BRD-UNO', 'Microcontroller board', 'Lab', 'pc', 10, 900, 30], ['FB-05', 'Football', 'Sports', 'pc', 4, 750, 3]].forEach(([sku, name, category, unit, reorder_level, unit_cost, q]) => { const i = add('items', { sku, name, category, unit, reorder_level, unit_cost, location: 'Central store' }); add('stock_moves', { date: D(-30), item_id: i, kind: 'Receipt', quantity: q, vendor_id: vn, reference: 'Opening order' }); if (Number(q) > 10) add('stock_moves', { date: D(-6), item_id: i, kind: 'Issue', quantity: Math.round(Number(q) / 4), department_id: dep.CSE }); });
 
     // Campus
     const bk = [['Introduction to Algorithms', 'Cormen et al.', 'Computing', 4], ['Database System Concepts', 'Silberschatz et al.', 'Computing', 3], ['Operating System Concepts', 'Silberschatz et al.', 'Computing', 3], ['Signals and Systems', 'Oppenheim & Willsky', 'Electronics', 3], ['Digital Design', 'Morris Mano', 'Electronics', 2], ['Principles of Management', 'Koontz & Weihrich', 'Management', 4], ['Statistics for Business', 'Levin & Rubin', 'Management', 2], ['The C Programming Language', 'Kernighan & Ritchie', 'Computing', 5], ['Higher Engineering Mathematics', 'B. S. Grewal', 'Mathematics', 6], ['Wings of Fire', 'A. P. J. Abdul Kalam', 'Biography', 2]].map(([title, author, subject, copies], i) => add('books', { accession_no: `ACC-${1001 + i}`, title, author, subject, copies, shelf: `${subject[0]}-${i + 1}` }));
@@ -137,4 +136,4 @@ function seed() {
   });
   return DEMO_PASSWORD;
 }
-module.exports = { base, seed, DEMO_PASSWORD };
+export { base, seed, DEMO_PASSWORD };

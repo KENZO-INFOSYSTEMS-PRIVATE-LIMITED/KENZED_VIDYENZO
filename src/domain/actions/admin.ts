@@ -1,10 +1,9 @@
-'use strict';
-const { all, run, update, setting, setSetting } = require('../../core/db');
-const { fail, need, createUser, setPassword, tempPassword } = require('../../core/auth');
-const { MODULES, ROLES } = require('../model');
-const { row, studentUser, employeeUser, SETTINGS, SECRET } = require('../helpers');
+import { all, run, update, setting, setSetting } from '../../core/db';
+import { fail, need, createUser, setPassword, tempPassword } from '../../core/auth';
+import { MODULES, ROLES } from '../model';
+import { row, studentUser, employeeUser, SETTINGS, SECRET } from '../helpers';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'student.login'(b, u) {
     need(u, 'users');
     const s = row('students', b.id);

@@ -1,10 +1,9 @@
-'use strict';
-const { all, get, val, setting, today, addDays, money } = require('../../core/db');
-const { fail, need, level, access } = require('../../core/auth');
-const { ENTITIES } = require('../model');
-const { countOf, GRADES, results, attendancePct, canSeeStudent, openSurveys } = require('../helpers');
+import { all, get, val, setting, today, addDays, money } from '../../core/db';
+import { fail, need, level, access } from '../../core/auth';
+import { ENTITIES } from '../model';
+import { countOf, GRADES, results, attendancePct, canSeeStudent, openSurveys } from '../helpers';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'portal.student'(b, u) {
     const sid = u.kind === 'student' ? u.student_id : Number(b.student_id);
     canSeeStudent(u, sid);
@@ -71,7 +70,7 @@ module.exports = {
     if (u.kind !== 'employee') fail('Not allowed.', 403);
     const may = m => level(u, m) > 0;
     const k = [];
-    const add = (m, label, value, link, unit) => may(m) && k.push({ label, value, link, unit });
+    const add = (m: string, label: string, value: any, link?: string, unit?: string) => may(m) && k.push({ label, value, link, unit });
     add('students', 'Active students', countOf("SELECT count(*) FROM students WHERE status='Active'"), '#/m/students/students');
     add('fees', 'Fees outstanding', money(val('SELECT coalesce(sum(balance),0) FROM invoices WHERE balance>0')), '#/m/fees/invoices', '₹');
     add('admission', 'Applications in progress', countOf("SELECT count(*) FROM applications WHERE status NOT IN ('Admitted','Rejected')"), '#/m/admission/pipeline');
@@ -101,7 +100,7 @@ module.exports = {
     need(u, 'analytics', 1);
     const pid = Number(b.program_id) || 0;
     const P = c => pid ? `AND ${c}=${pid}` : '';
-    const o = {};
+    const o: any = {};
     o.funnel = [
       ['Enquiries', `SELECT count(*) FROM enquiries WHERE 1=1 ${P('program_id')}`],
       ['Applications', `SELECT count(*) FROM applications WHERE 1=1 ${P('program_id')}`],
@@ -113,7 +112,7 @@ module.exports = {
     o.collections = all(`SELECT substr(y.paid_on,1,7) label,sum(y.amount) value FROM payments y JOIN students s ON s.id=y.student_id JOIN batches b ON b.id=s.batch_id WHERE y.reversed=0 ${P('b.program_id')} GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).reverse();
     o.dues = all(`SELECT p.code label,sum(i.balance) value FROM invoices i JOIN students s ON s.id=i.student_id JOIN batches b ON b.id=s.batch_id JOIN programs p ON p.id=b.program_id WHERE i.balance>0 ${P('p.id')} GROUP BY p.id ORDER BY value DESC`);
     o.attendance = all(`SELECT c.code label,round(sum(a.status IN ('Present','Late'))*100.0/count(*),1) value FROM attendance a JOIN courses c ON c.id=a.course_id WHERE a.status<>'Excused' ${P('c.program_id')} GROUP BY c.id ORDER BY value LIMIT 10`);
-    const g = {};
+    const g: any = {};
     for (const s of all(`SELECT s.id FROM students s JOIN batches b ON b.id=s.batch_id WHERE s.status='Active' ${P('b.program_id')}`)) {
       for (const m of results(s.id).semesters) {
         for (const c of m.courses) g[c.grade] = (g[c.grade] || 0) + 1;

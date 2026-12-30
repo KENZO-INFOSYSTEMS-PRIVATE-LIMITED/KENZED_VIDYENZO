@@ -1,14 +1,22 @@
-'use strict';
+import * as admissions from './admissions';
+import * as admin from './admin';
+import * as academics from './academics';
+import * as finance from './finance';
+import * as hr from './hr';
+import * as campus from './campus';
+import * as engagement from './engagement';
+import * as portals from './portals';
+
 
 const actions = {
-  ...require('./admissions'),
-  ...require('./admin'),
-  ...require('./academics'),
-  ...require('./finance'),
-  ...require('./hr'),
-  ...require('./campus'),
-  ...require('./engagement'),
-  ...require('./portals'),
+  ...admissions.actions,
+  ...admin.actions,
+  ...academics.actions,
+  ...finance.actions,
+  ...hr.actions,
+  ...campus.actions,
+  ...engagement.actions,
+  ...portals.actions,
 };
 
 // Read-only actions are not written to the audit trail
@@ -42,4 +50,4 @@ const READS = new Set([
 
 const ASYNC = new Set(['koha.search', 'outbox.flush']);
 
-module.exports = { actions, READS, ASYNC };
+export { actions, READS, ASYNC };

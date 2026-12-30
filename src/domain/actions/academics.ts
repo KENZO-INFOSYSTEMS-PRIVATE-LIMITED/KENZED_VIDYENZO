@@ -1,10 +1,9 @@
-'use strict';
-const crypto = require('node:crypto');
-const { all, get, run, val, insert, update, setting, next, today } = require('../../core/db');
-const { fail, need, ownCourse } = require('../../core/auth');
-const { year, row, isDate, countOf, notify, studentUser, roster, results, clearance } = require('../helpers');
+import crypto from 'node:crypto';
+import { all, get, run, val, insert, update, setting, next, today } from '../../core/db';
+import { fail, need, ownCourse } from '../../core/auth';
+import { year, row, isDate, countOf, notify, studentUser, roster, results, clearance } from '../helpers';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   /* Attendance */
   'attendance.sheet'(b, u) {
     need(u, 'attendance'); ownCourse(u, b.course_id);
@@ -107,13 +106,13 @@ module.exports = {
   'obe.attainment'(b, u) {
     need(u, 'obe', 1);
     const c = row('courses', b.course_id, 'course'), target = Number(setting('co_target', 60));
-    const cos = all("SELECT * FROM outcomes WHERE kind='CO' AND course_id=? ORDER BY code", c.id).map(o => {
+    const cos = all("SELECT * FROM outcomes WHERE kind='CO' AND course_id=? ORDER BY code", c.id).map((o: any) => {
       const r = get(`SELECT count(*) n, coalesce(sum(m.marks/x.max_marks*100>=?),0) hit FROM marks m JOIN exams x ON x.id=m.exam_id JOIN exam_outcomes l ON l.exam_id=x.id WHERE l.co_id=? AND x.published=1`, target, o.id);
       const pct = r.n ? r.hit / r.n * 100 : null;
       return { id: o.id, code: o.code, statement: o.statement, pct: pct === null ? null : Math.round(pct), level: pct === null ? null : pct >= 70 ? 3 : pct >= 60 ? 2 : pct >= 50 ? 1 : 0 };
     });
     const map = all("SELECT m.*,o.code po,o.statement FROM outcome_map m JOIN outcomes o ON o.id=m.po_id WHERE m.co_id IN (SELECT id FROM outcomes WHERE course_id=?) ORDER BY o.code", c.id);
-    const pos = {};
+    const pos: any = {};
     for (const m of map) {
       const co = cos.find(x => x.id === m.co_id);
       const p = pos[m.po_id] ||= { code: m.po, statement: m.statement, links: {}, num: 0, den: 0 };
@@ -123,7 +122,7 @@ module.exports = {
         p.den += Number(m.strength);
       }
     }
-    return { target, cos, pos: Object.values(pos).map(p => ({ code: p.code, statement: p.statement, links: p.links, value: p.den ? Math.round(p.num / p.den * 100) / 100 : null })) };
+    return { target, cos, pos: Object.values(pos as any[]).map((p: any) => ({ code: p.code, statement: p.statement, links: p.links, value: p.den ? Math.round(p.num / p.den * 100) / 100 : null })) };
   },
 
   /* Certificates & documents */

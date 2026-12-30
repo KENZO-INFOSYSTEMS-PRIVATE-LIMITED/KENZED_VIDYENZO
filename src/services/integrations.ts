@@ -1,6 +1,5 @@
-'use strict';
-const { all, update, setting } = require('../core/db');
-const { fail } = require('../core/auth');
+import { all, update, setting } from '../core/db';
+import { fail } from '../core/auth';
 
 async function kohaFetch(q) {
   const base = setting('koha_url').replace(/\/+$/, '');
@@ -48,4 +47,4 @@ async function flushOutbox() {
   return { message: `${ok} sent, ${bad} failed.` };
 }
 
-module.exports = { kohaFetch, flushOutbox };
+export { kohaFetch, flushOutbox };

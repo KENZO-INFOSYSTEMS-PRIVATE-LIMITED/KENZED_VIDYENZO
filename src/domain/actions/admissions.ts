@@ -1,10 +1,9 @@
-'use strict';
-const { all, get, run, val, insert, update, next } = require('../../core/db');
-const { fail, need, createUser } = require('../../core/auth');
-const { year, row, notify, invoiceStudent, queue } = require('../helpers');
-const hooks = require('../hooks');
+import { all, get, run, val, insert, update, next } from '../../core/db';
+import { fail, need, createUser } from '../../core/auth';
+import { year, row, notify, invoiceStudent, queue } from '../helpers';
+import hooks from '../hooks';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'enquiry.convert'(b, u) {
     need(u, 'enquiries');
     const e = row('enquiries', b.id);
@@ -32,7 +31,7 @@ module.exports = {
     const batch = row('batches', b.batch_id, 'batch');
     if (batch.program_id !== a.program_id) fail('Choose a batch of the program they applied for.');
     if (val('SELECT 1 FROM students WHERE email=? COLLATE NOCASE', a.email)) fail('A student with this email already exists.');
-    const s = { name: a.name, email: a.email, phone: a.phone, batch_id: batch.id, dob: a.dob, gender: a.gender, category: a.category, guardian_name: a.guardian_name, address: a.address, status: 'Active', created_by: u.id };
+    const s: any = { name: a.name, email: a.email, phone: a.phone, batch_id: batch.id, dob: a.dob, gender: a.gender, category: a.category, guardian_name: a.guardian_name, address: a.address, status: 'Active', created_by: u.id };
     hooks.students.before(s, null, u);
     const sid = insert('students', s);
     if (a.document_id) insert('student_documents', { student_id: sid, title: 'Mark-sheet from application', kind: 'Mark-sheet', file_id: a.document_id, status: 'Pending' });

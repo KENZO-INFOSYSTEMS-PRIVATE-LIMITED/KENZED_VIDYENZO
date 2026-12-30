@@ -1,9 +1,8 @@
-'use strict';
-const { all, val, insert, update, today, addDays, money } = require('../../core/db');
-const { fail, need } = require('../../core/auth');
-const { row, notify, employeeUser, post } = require('../helpers');
+import { all, val, insert, update, today, addDays, money } from '../../core/db';
+import { fail, need } from '../../core/auth';
+import { row, notify, employeeUser, post } from '../helpers';
 
-module.exports = {
+export const actions: Record<string, (b: any, u: any) => any> = {
   'leave.decide'(b, u) {
     need(u, 'hr');
     const l = row('leaves', b.id);

@@ -1,16 +1,15 @@
-'use strict';
-const { LOOPBACK, MAX_UPLOAD_BYTES, STATIC_MIME } = require('../config');
-const { all, val, tx, setting } = require('../core/db');
-const { ENTITIES } = require('../domain/model');
-const A = require('../core/auth');
-const { fail } = require('../core/errors');
-const { send, cookie, readBody, readJson, csvCell, serveStatic } = require('../core/http');
-const { visible, list, one, save, remove, importRows, options } = require('../core/repository');
-const { saveFile, serveFile } = require('../core/files');
-const { actions, READS, ASYNC } = require('../domain/actions');
-const printDoc = require('../services/print');
-const { apply } = require('./public');
-const { buildBoot } = require('./boot');
+import { LOOPBACK, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
+import { all, val, tx, setting } from '../core/db';
+import { ENTITIES } from '../domain/model';
+import * as A from '../core/auth';
+import { fail } from '../core/errors';
+import { send, cookie, readBody, readJson, csvCell, serveStatic } from '../core/http';
+import { visible, list, one, save, remove, importRows, options } from '../core/repository';
+import { saveFile, serveFile } from '../core/files';
+import { actions, READS, ASYNC } from '../domain/actions';
+import * as printDoc from '../services/print';
+import { apply } from './public';
+import { buildBoot } from './boot';
 
 const isDemo = () => setting('demo') === '1';
 
@@ -116,4 +115,4 @@ async function handle(req, res) {
   fail('Not found.', 404);
 }
 
-module.exports = { handle };
+export { handle };

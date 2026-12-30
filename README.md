@@ -6,11 +6,13 @@ It covers 45 modules in one web portal, which also installs on phones as the stu
 
 ## Run the demo
 
-Needs [Node.js](https://nodejs.org) 24 or newer. There are no external packages to install.
+Needs [Node.js](https://nodejs.org) 24 or newer. Run `npm install` once (it installs TypeScript), then:
 
 ```bash
 npm start
 ```
+
+`npm start` compiles the TypeScript sources in `src/` into `dist/` and starts the server.
 
 Open http://127.0.0.1:4600 (on Windows, double-click `start.bat`). The first start creates a fictional institute. Use the "Try the demo as" buttons to sign in as any role. Demo logins can also be typed in; their shared password is `DEMO_PASSWORD` in `src/db/seed.js`.
 
@@ -20,7 +22,7 @@ To start the demo again from scratch, stop the server and delete the `data` fold
 
 ```bash
 set VIDYENZO_DATA=D:\vidyenzo-data
-node scripts/init.js admin@college.edu "College name"
+npm run init -- admin@college.edu "College name"
 npm start
 ```
 
@@ -67,8 +69,8 @@ Put an HTTPS proxy (Caddy, Nginx or IIS) in front before real users sign in. A d
 
 ```text
 .
-├── src/
-│   ├── server.js          # HTTP server bootstrap & startup checks
+├── src/                   # TypeScript sources (compiled to dist/)
+│   ├── server.ts          # HTTP server bootstrap & startup checks
 │   ├── config/            # Environment variables, paths, MIME types, security headers
 │   ├── core/              # Infrastructure: SQLite DB, errors, auth/RBAC, HTTP helpers, CRUD repo, files
 │   ├── domain/
@@ -86,9 +88,9 @@ Put an HTTPS proxy (Caddy, Nginx or IIS) in front before real users sign in. A d
 │   ├── css/               # Portal & print stylesheets
 │   ├── js/                # Portal UI, module views, print trigger
 │   └── assets/            # App icons
-├── scripts/init.js        # CLI to initialize a production database
+├── scripts/init.ts        # CLI to initialize a production database
 ├── docs/architecture.md   # Architecture and request flow notes
-└── test/e2e.js            # End-to-end test suite (~1,000 checks)
+└── test/e2e.ts            # End-to-end test suite (~1,000 checks)
 ```
 
 ## Verification
