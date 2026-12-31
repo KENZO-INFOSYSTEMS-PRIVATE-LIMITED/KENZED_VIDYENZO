@@ -73,6 +73,7 @@ This runs the same server and pages as options A and B. Railway alone is enough:
 1. In the Railway service settings, leave Root Directory empty and use:
    - Build command: `npm run build --workspace=@vidyenzo/api`
    - Start command: `npm run start --workspace=@vidyenzo/api`
+   - Watch paths: empty. If it lists only `apps/api`, Railway skips changes to `src/` and `public/` and falls behind Vercel.
 2. Attach a volume to the service with the mount path `/data`. Without it, every record is lost at each deploy.
 3. Add the variable `TZ` = `Asia/Kolkata`. You can also set `ADMIN_EMAIL` and `INSTITUTE_NAME` before the first start; without them the administrator signs in as `admin` and you set the name later under Institute Setup, Settings. Do not set `HOST` or `PORT`.
 4. Deploy. The first start prints the administrator's username and one-time password in the deploy log. Sign in and change it straight away.
