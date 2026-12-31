@@ -79,7 +79,7 @@ This runs the same server and pages as options A and B. Render alone is enough: 
 2. Environment variable: `DATABASE_URL`. The app recognises Render and sets the rest itself. For an empty database you can add `ADMIN_EMAIL` and `INSTITUTE_NAME`. Do not set `HOST` or `PORT`. No disk is needed.
 3. Deploy. If the database was empty, the log shows the administrator's one-time password. Sign in and change it straight away.
 4. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Render's free services cannot use the email ports.
-5. For Vercel: Root Directory `apps/web`, preset Next.js, and the variable `API_URL` set to the Render address. Redeploy after changing it.
+5. For Vercel: Root Directory `apps/web`, preset Next.js. It uses the Render address written in `apps/web/next.config.ts`; to use another server, set the variable `API_URL` and redeploy.
 
 Railway works the same way, with `DATABASE_URL` as a service variable.
 

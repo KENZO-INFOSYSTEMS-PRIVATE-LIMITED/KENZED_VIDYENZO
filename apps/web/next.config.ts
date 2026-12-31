@@ -1,8 +1,8 @@
 import type { NextConfig } from 'next';
 
 /* This site shows the pages from the main public/ folder and passes everything else to the Vidyenzo server.
-   On Vercel that is the Railway server below, unless API_URL names another one. */
-const RAILWAY_SERVER = 'https://vidyenzoapi-production.up.railway.app';
+   On Vercel that is the Render server below, unless API_URL names another one. */
+const DEFAULT_SERVER = 'https://kenzed-vidyenzo.onrender.com';
 
 function serverAddress(): string {
   let a = (process.env.API_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
@@ -11,8 +11,8 @@ function serverAddress(): string {
   let u: URL | null = null;
   try { u = new URL(a); } catch { /* empty or not an address */ }
   if (u && u.hostname.includes('.') && !/\.internal$|\.vercel\.app$|^127\.|^railway\.(com|app)$/.test(u.hostname)) return u.origin;
-  if (a) console.warn(`API_URL "${a}" is not a public server address, so ${RAILWAY_SERVER} is used instead.`);
-  return RAILWAY_SERVER;
+  if (a) console.warn(`API_URL "${a}" is not a public server address, so ${DEFAULT_SERVER} is used instead.`);
+  return DEFAULT_SERVER;
 }
 const API_URL = serverAddress();
 console.log('Vidyenzo server: ' + API_URL);
