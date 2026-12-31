@@ -102,7 +102,7 @@ async function loginVerify(token, response, rp) {
   if (!v.verified) fail('Fingerprint sign-in did not work. Use your MPIN instead.', 401);
   run('UPDATE webauthn_credentials SET counter=? WHERE cred_id=?', v.authenticationInfo.newCounter, cred.cred_id);
   run('DELETE FROM auth_steps WHERE token=?', sha(token));
-  return startSession(s.user_id);
+  return startSession(s.user_id, 'code');
 }
 
 export { registerOptions, registerVerify, loginOptions, loginVerify };

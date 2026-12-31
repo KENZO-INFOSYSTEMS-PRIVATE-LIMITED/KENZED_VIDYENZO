@@ -36,8 +36,11 @@ See [`.env.example`](.env.example) for all configuration options.
 | `PORT`, `HOST` | Address to listen on. Use `HOST=0.0.0.0` to serve a network. | `4600`, `127.0.0.1` |
 | `HTTPS=1` | Set when an HTTPS proxy is in front, so cookies are marked secure. | off |
 | `ALLOW_DEMO=1` | Allow running a demo database on a non-loopback address (not recommended). | off |
+| `TRUST_PROXY=1` | Set when the proxy in front adds `X-Forwarded-For`, so attempt limits apply to each visitor. | off |
+| `WEBAUTHN_ORIGIN` | The public address, such as `https://erp.college.edu`. Fingerprint sign-in is tied to it. | from the request |
+| `SMTP_URL`, `MAIL_FROM` | Mail server and sender address for sign-in codes and email notices. | off |
 
-Put an HTTPS proxy (Caddy, Nginx or IIS) in front before real users sign in. A database with demo logins refuses to start on a network address.
+To put it online for real users, follow [DEPLOY.md](DEPLOY.md). A database with demo logins refuses to start on a network address or behind a proxy.
 
 ## Modules
 
@@ -56,7 +59,8 @@ Put an HTTPS proxy (Caddy, Nginx or IIS) in front before real users sign in. A d
 ## Connections that need your accounts
 
 - **Koha**: enter the staff address and an API user under Institute Setup, Settings. Searches titles and imports them. Not yet tried against a live Koha server.
-- **Email and SMS**: messages wait in a queue. Vidyenzo posts each one as JSON (`channel`, `to`, `subject`, `body`) to the gateway address you set.
+- **Email**: set `SMTP_URL` to send through any mail server.
+- **SMS**, and email without `SMTP_URL`: notices wait in a queue until staff press send; sign-in codes go at once. Vidyenzo posts each one as JSON (`channel`, `to`, `subject`, `body`) to the gateway address you set.
 - **Tally**: download the XML under Integration with Accounting. Try it on a test company first; it has not been imported into a live Tally.
 
 ## Not included

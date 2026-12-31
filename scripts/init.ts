@@ -1,7 +1,7 @@
-/* Creates an empty production database with one administrator.  Usage: node scripts/init.js admin@college.edu "College name" */
+/* Creates an empty production database with one administrator.  Usage: node dist/scripts/init.js admin@college.edu "College name" */
 const [, , email, name] = process.argv;
 if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || '') || !name) {
-  console.error('Usage: node scripts/init.js admin@college.edu "College name"\nSet VIDYENZO_DATA to choose the data folder.');
+  console.error('Usage: node dist/scripts/init.js admin@college.edu "College name"\nSet VIDYENZO_DATA to choose the data folder.');
   process.exit(1);
 }
 import { val, tx, setSetting } from '../src/core/db';
