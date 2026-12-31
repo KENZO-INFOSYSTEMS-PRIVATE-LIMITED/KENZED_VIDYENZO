@@ -5,13 +5,14 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { newDb, dropAll, sql } from './testdb';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vidyenzo-host-')), DATA = path.join(tmp, 'data');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vidyenzo-host-'));
+let DB = '';
 const DIST = path.join(__dirname, '..'), APP = path.join(DIST, 'src', 'server.js'), ORIGIN = 'https://erp.college.example';
 let pass = 0, bad = 0, base = '', srv: any;
 const ok = (c: any, name: string, info?: any) => { if (c) pass++; else { bad++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); } };
-const until = async (f: () => any) => { for (let i = 0; i < 100; i++) { const v = f(); if (v) return v; await new Promise(r => setTimeout(r, 50)); } return null; };
+const until = async (f: () => any) => { for (let i = 0; i < 100; i++) { const v = await f(); if (v) return v; await new Promise(r => setTimeout(r, 50)); } return null; };
 const listen = (s: net.Server) => new Promise<number>(r => s.listen(0, '127.0.0.1', () => r((s.address() as net.AddressInfo).port)));
 
 /* A stand-in mail server that keeps what it receives */
@@ -36,7 +37,7 @@ const posts: any[] = [];
 const gateway = http.createServer((q, r) => { let t = ''; q.on('data', d => t += d); q.on('end', () => { posts.push(JSON.parse(t)); r.end('{}'); }); });
 
 function start(env: any): Promise<{ up: boolean; log: string }> {
-  srv = spawn(process.execPath, [APP], { env: { ...process.env, ADMIN_EMAIL: '', INSTITUTE_NAME: '', RAILWAY_ENVIRONMENT_NAME: '', RAILWAY_VOLUME_MOUNT_PATH: '', SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', VIDYENZO_DATA: DATA, PORT: new URL(base).port, ...env } });
+  srv = spawn(process.execPath, [APP], { env: { ...process.env, ADMIN_EMAIL: '', INSTITUTE_NAME: '', RAILWAY_ENVIRONMENT_NAME: '', SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', DATABASE_URL: DB, PORT: new URL(base).port, ...env } });
   let log = '';
   return new Promise(r => {
     const on = (d: any) => { log += d; if (/is running/.test(log)) r({ up: true, log }); };
@@ -55,17 +56,18 @@ async function req(p: string, method = 'GET', body?: any, o: { ip?: string; cook
 
 async function main() {
   const probe = net.createServer(), port = await listen(probe); await new Promise(r => probe.close(r)); base = `http://127.0.0.1:${port}`;
-  const mailPort = await listen(smtp), gwPort = await listen(gateway);
+  DB = await newDb(); const mailPort = await listen(smtp), gwPort = await listen(gateway);
   const live = { HTTPS: '1', TRUST_PROXY: '1', WEBAUTHN_ORIGIN: ORIGIN }, mail = { SMTP_URL: `smtp://127.0.0.1:${mailPort}`, MAIL_FROM: 'no-reply@college.example' };
 
   // Railway: no settings at all, only what Railway itself provides
-  const rail = { RAILWAY_ENVIRONMENT_NAME: 'production', RAILWAY_VOLUME_MOUNT_PATH: path.join(tmp, 'volume'), VIDYENZO_DATA: '', HOST: '' };
+  const rail = { RAILWAY_ENVIRONMENT_NAME: 'production', DATABASE_URL: await newDb(), HOST: '' };
   let r = await start(rail); const first = (/Sign in as admin with the one-time password: (\S+)/.exec(r.log) || [])[1];
-  ok(r.up && first && !/WARNING/.test(r.log) && (await req('/api/public/info')).d.demo === false, 'an empty database online becomes a real institute, not a demo', r.log);
+  ok(r.up && first && (await req('/api/public/info')).d.demo === false, 'an empty database online becomes a real institute, not a demo', r.log);
   const ra = await req('/api/login', 'POST', { username: 'admin', password: first }); ok(ra.s === 200 && /Secure/.test(ra.set), 'the first administrator signs in on Railway', ra.d); await stop();
-  r = await start(rail); ok(r.up && !/one-time/.test(r.log) && (await req('/api/boot', 'GET', undefined, { cookie: ra.cookie })).s === 200, 'a redeploy keeps the data on the volume', r.log); await stop();
-  r = await start({ ...rail, RAILWAY_VOLUME_MOUNT_PATH: '', VIDYENZO_DATA: path.join(tmp, 'novol'), ADMIN_EMAIL: ' "x@y.example" ', INSTITUTE_NAME: '"Quoted"' }); ok(r.up && /no volume/.test(r.log) && /as x@y\.example /.test(r.log), 'a missing volume is warned about and pasted quotes are ignored', r.log); await stop();
-  const init = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'init.js'), 'admin@college.example', 'Test College'], { env: { ...process.env, VIDYENZO_DATA: DATA }, encoding: 'utf8' });
+  r = await start(rail); ok(r.up && !/one-time/.test(r.log) && (await req('/api/boot', 'GET', undefined, { cookie: ra.cookie })).s === 200, 'a redeploy keeps the data', r.log); await stop();
+  r = await start({ ...rail, DATABASE_URL: ` "${await newDb()}" `, ADMIN_EMAIL: ' "x@y.example" ', INSTITUTE_NAME: '"Quoted"' }); ok(r.up && /as x@y\.example /.test(r.log), 'pasted quotes are ignored', r.log); await stop();
+  r = await start({ ...rail, DATABASE_URL: 'postgresql://a:b@127.0.0.1:9/x' }); ok(!r.up && /ECONNREFUSED/.test(r.log), 'a wrong database address stops the start with a reason', r.log);
+  const init = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'init.js'), 'admin@college.example', 'Test College'], { env: { ...process.env, DATABASE_URL: DB }, encoding: 'utf8' });
   const temp = (/one-time password: (\S+)/.exec(init.stdout) || [])[1]; ok(temp, 'the institute is created', init.stderr);
 
   // Without a mail server, people are told so instead of waiting for a code
@@ -104,7 +106,7 @@ async function main() {
   const pk = await req('/api/webauthn/register/options', 'POST', {}, asha); ok(pk.d.rp?.id === 'erp.college.example', 'fingerprint is tied to the public address', pk.d);
 
   // The code is never readable in the queue
-  const row = await until(() => { const d = new DatabaseSync(path.join(DATA, 'vidyenzo.db'), { readOnly: true }); const x = d.prepare("SELECT * FROM outbox WHERE status='Sent'").get(); d.close(); return x; });
+  const row = await until(async () => (await sql(DB, "SELECT * FROM outbox WHERE status='Sent'"))[0]);
   const queue = (await req('/api/e/outbox', 'GET', undefined, asha)).d; ok(row && queue.total === 1 && !JSON.stringify(queue).includes(code), 'staff can see that a code was sent, but not the code', queue);
 
   // The administrator has no staff record but can still get a code
@@ -112,7 +114,7 @@ async function main() {
   const n = mails.length; ok((await req('/api/otp/send', 'POST', { contact: 'nobody@college.example' })).s === 404, 'unknown contacts are told so'); await new Promise(z => setTimeout(z, 200)); ok(mails.length === n, 'and no email is sent');
 
   // Waiting SMS notices do not hold up email
-  { const d = new DatabaseSync(path.join(DATA, 'vidyenzo.db')); d.exec('PRAGMA busy_timeout=5000'); const q = d.prepare("INSERT INTO outbox(channel,recipient,subject,body,status) VALUES(?,?,'Notice','Hello','Queued')"); for (let i = 0; i < 50; i++) q.run('SMS', '9000000000'); q.run('Email', 'notice@college.example'); d.close(); }
+  await sql(DB, "INSERT INTO outbox(channel,recipient,subject,body,status) SELECT 'SMS','9000000000','Notice','Hello','Queued' FROM generate_series(1,50)"); await sql(DB, "INSERT INTO outbox(channel,recipient,subject,body,status) VALUES('Email','notice@college.example','Notice','Hello','Queued')");
   const fl = await req('/api/action/outbox.flush', 'POST', {}, asha); ok(/^1 sent, 0 failed/.test(fl.d.message) && mails.some(x => /notice@college\.example/.test(x)), 'email notices are sent while SMS waits', fl.d);
 
   // SMS needs a gateway
@@ -122,25 +124,33 @@ async function main() {
 
   // A mail failure is recorded and does not stop the server
   mailDown = true; ok((await req('/api/otp/send', 'POST', { contact: 'asha@college.example' })).s === 200, 'a mail failure is not shown to visitors');
-  ok(await until(() => { const d = new DatabaseSync(path.join(DATA, 'vidyenzo.db'), { readOnly: true }); const x = d.prepare("SELECT * FROM outbox WHERE status='Failed'").get(); d.close(); return x; }), 'a mail failure is recorded');
+  ok(await until(async () => (await sql(DB, "SELECT * FROM outbox WHERE status='Failed'"))[0]), 'a mail failure is recorded');
   ok((await req('/healthz')).s === 200, 'the server keeps running');
 
   let last: any; for (let i = 0; i < 101; i++) last = await req('/api/otp/send', 'POST', { contact: `x${i}@y.example` }, { ip: '203.0.113.99' }); ok(last.s === 429, 'one connection cannot request codes without end', last.s);
 
+  // The database drops the connection, as cloud databases do when idle
+  await sql(DB, 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()'); await new Promise(z => setTimeout(z, 200));
+  ok((await req('/api/e/employees', 'GET', undefined, asha)).d.total === 1, 'the server connects again after the database closes the connection');
+
   // Backup while running, then restore
-  const bk = path.join(tmp, 'backups'), run = (keep: string) => spawnSync(process.execPath, [path.join(DIST, 'scripts', 'backup.js'), bk, keep], { env: { ...process.env, VIDYENZO_DATA: DATA }, encoding: 'utf8' });
+  const up = await fetch(base + '/api/upload?name=a.txt&visibility=Everyone', { method: 'POST', headers: { 'X-Vidyenzo': '1', Cookie: asha.cookie }, body: Buffer.from([0, 255, 65, 10]) }), upId = ((await up.json()) as any).id;
+  const bk = path.join(tmp, 'backups'), run = (keep: string) => spawnSync(process.execPath, [path.join(DIST, 'scripts', 'backup.js'), bk, keep], { env: { ...process.env, DATABASE_URL: DB }, encoding: 'utf8' });
   const b1 = run('1'); ok(b1.status === 0, 'backup while running', b1.stderr); await new Promise(z => setTimeout(z, 1100)); ok(run('1').status === 0 && fs.readdirSync(bk).length === 1, 'old backups are removed');
   await stop();
-  fs.rmSync(DATA, { recursive: true }); fs.cpSync(path.join(bk, fs.readdirSync(bk)[0]), DATA, { recursive: true });
+  const again = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'restore.js'), path.join(bk, fs.readdirSync(bk)[0])], { env: { ...process.env, DATABASE_URL: DB }, encoding: 'utf8' }); ok(again.status === 1 && /already has users/.test(again.stderr), 'a restore never overwrites a database in use', again.stderr);
+  DB = await newDb(); const rs = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'restore.js'), path.join(bk, fs.readdirSync(bk)[0])], { env: { ...process.env, DATABASE_URL: DB }, encoding: 'utf8' }); ok(rs.status === 0, 'restore', rs.stderr);
   r = await start({ ...live, ...mail }); ok(r.up && (await req('/api/e/employees', 'GET', undefined, asha)).d.total === 1, 'a restored backup has the data and keeps people signed in');
+  ok(Buffer.from(await (await fetch(`${base}/files/${upId}`, { headers: { Cookie: asha.cookie } })).arrayBuffer()).equals(Buffer.from([0, 255, 65, 10])), 'and the uploaded files');
+  ok((await req('/api/e/campuses', 'POST', { code: 'N', name: 'North' }, admin)).s === 200, 'and accepts new records');
   await stop();
 
   // A demo database is refused behind a proxy even though it listens on this computer only
-  const demo = path.join(tmp, 'demo'); r = await start({ VIDYENZO_DATA: demo }); ok(r.up && (await req('/api/public/info')).d.demo === true, 'the local demo still works', r.log); await stop();
-  r = await start({ ...live, VIDYENZO_DATA: demo }); ok(!r.up && /demo logins/.test(r.log), 'a demo database is refused online', r.log);
+  const demo = await newDb(); r = await start({ DATABASE_URL: demo }); ok(r.up && (await req('/api/public/info')).d.demo === true, 'the local demo still works', r.log); await stop();
+  r = await start({ ...live, DATABASE_URL: demo }); ok(!r.up && /demo logins/.test(r.log), 'a demo database is refused online', r.log);
 }
 main().catch(e => { bad++; console.log(e); }).finally(async () => {
-  if (srv) await stop(); smtp.close(); gateway.close(); gateway.closeAllConnections();
+  if (srv) await stop(); await dropAll(); smtp.close(); gateway.close(); gateway.closeAllConnections();
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   console.log(`Hosting: ${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0);
 });

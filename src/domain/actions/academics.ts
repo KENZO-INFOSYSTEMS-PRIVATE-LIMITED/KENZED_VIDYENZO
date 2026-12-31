@@ -26,8 +26,8 @@ export const actions: Record<string, (b: any, u: any) => any> = {
   'attendance.summary'(b, u) {
     need(u, 'attendance', 1);
     const min = Number(setting('attendance_min', 75));
-    const rows = all(`SELECT s.id,s.roll_no,s.name,b.name batch, count(*) classes, sum(a.status IN ('Present','Late')) attended FROM attendance a JOIN students s ON s.id=a.student_id JOIN batches b ON b.id=s.batch_id
-      WHERE a.status<>'Excused' AND s.status='Active' ${b.course_id ? 'AND a.course_id=' + (Number(b.course_id) || -1) : ''} GROUP BY s.id ORDER BY attended*1.0/classes`);
+    const rows = all(`SELECT s.id,s.roll_no,s.name,b.name batch, count(*) classes, count(*) FILTER (WHERE a.status IN ('Present','Late')) attended FROM attendance a JOIN students s ON s.id=a.student_id JOIN batches b ON b.id=s.batch_id
+      WHERE a.status<>'Excused' AND s.status='Active' ${b.course_id ? 'AND a.course_id=' + (Number(b.course_id) || -1) : ''} GROUP BY s.id,b.name ORDER BY count(*) FILTER (WHERE a.status IN ('Present','Late'))*1.0/count(*),s.roll_no`);
     return { min, rows: rows.map(r => ({ ...r, pct: Math.round(r.attended / r.classes * 1000) / 10 })) };
   },
 
@@ -107,7 +107,7 @@ export const actions: Record<string, (b: any, u: any) => any> = {
     need(u, 'obe', 1);
     const c = row('courses', b.course_id, 'course'), target = Number(setting('co_target', 60));
     const cos = all("SELECT * FROM outcomes WHERE kind='CO' AND course_id=? ORDER BY code", c.id).map((o: any) => {
-      const r = get(`SELECT count(*) n, coalesce(sum(m.marks/x.max_marks*100>=?),0) hit FROM marks m JOIN exams x ON x.id=m.exam_id JOIN exam_outcomes l ON l.exam_id=x.id WHERE l.co_id=? AND x.published=1`, target, o.id);
+      const r = get(`SELECT count(*) n, count(*) FILTER (WHERE m.marks/x.max_marks*100>=?) hit FROM marks m JOIN exams x ON x.id=m.exam_id JOIN exam_outcomes l ON l.exam_id=x.id WHERE l.co_id=? AND x.published=1`, target, o.id);
       const pct = r.n ? r.hit / r.n * 100 : null;
       return { id: o.id, code: o.code, statement: o.statement, pct: pct === null ? null : Math.round(pct), level: pct === null ? null : pct >= 70 ? 3 : pct >= 60 ? 2 : pct >= 50 ? 1 : 0 };
     });

@@ -1,49 +1,84 @@
-import { DatabaseSync } from 'node:sqlite';
-import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
-import { DATA } from '../config';
+import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
+import { DATABASE_URL } from '../config';
 import { ENTITIES, PERMS } from '../domain/model';
 
-fs.mkdirSync(path.join(DATA, 'uploads'), { recursive: true });
-const db = new DatabaseSync(path.join(DATA, 'vidyenzo.db'));
-db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+if (!/^postgres(ql)?:\/\//.test(DATABASE_URL)) {
+  console.error(DATABASE_URL ? 'DATABASE_URL must start with postgresql://' : 'DATABASE_URL is not set. Add the PostgreSQL address to the environment variables, or to a .env file on this computer.');
+  process.exit(1);
+}
 
-const cache = new Map<string, any>();
-const prep = (sql: string): any => {
-  let s = cache.get(sql);
-  if (!s) {
-    s = db.prepare(sql);
-    if (cache.size > 500) cache.clear();
-    cache.set(sql, s);
+const flag = new Int32Array(new SharedArrayBuffer(4));
+const { port1, port2 } = new MessageChannel();
+// "require" is checked as strictly as "verify-full" by the driver, which prints a warning unless the name says so
+const worker = new Worker(path.join(__dirname, 'db-worker.js'), { workerData: { url: DATABASE_URL.replace('sslmode=require', 'sslmode=verify-full'), port: port2, flag }, transferList: [port2] });
+worker.unref(); port1.unref();
+
+let calls = 0;
+/** Sends one statement and waits for the answer. */
+function ask(sql: string, params: any[] | null): any[] {
+  const id = ++calls, end = Date.now() + 60000;
+  Atomics.store(flag, 0, 0);
+  port1.postMessage({ id, sql, params });
+  for (;;) {
+    Atomics.wait(flag, 0, 0, Math.max(1, end - Date.now()));
+    Atomics.store(flag, 0, 0);
+    for (let m; (m = receiveMessageOnPort(port1)?.message);) {
+      if (m.id !== id) continue; // a late answer to a call that was given up
+      if (m.error) throw Object.assign(new Error(m.error.message), m.error);
+      return m.rows;
+    }
+    if (Date.now() >= end) throw Object.assign(new Error('The database did not answer.'), { lost: true });
   }
-  return s;
-};
-const clean = (p: any[]): any[] => p.map(v => v === undefined ? null : typeof v === 'boolean' ? +v : v);
-const all = (sql: string, ...p: any[]): any[] => prep(sql).all(...clean(p));
-const get = (sql: string, ...p: any[]): any => prep(sql).get(...clean(p));
-const run = (sql: string, ...p: any[]): any => prep(sql).run(...clean(p));
-const val = (sql: string, ...p: any[]): any => { const r = get(sql, ...p); return r ? Object.values(r)[0] : undefined; };
+}
 
+// Queries are written with ?; PostgreSQL wants $1, $2, ...
+const texts = new Map<string, string>();
+function numbered(sql: string): string {
+  let t = texts.get(sql);
+  if (!t) {
+    let n = 0;
+    t = sql.replace(/'(?:[^']|'')*'|\?/g, m => m === '?' ? '$' + ++n : m);
+    if (texts.size > 500) texts.clear();
+    texts.set(sql, t);
+  }
+  return t;
+}
+const clean = (p: any[]): any[] => p.map(v => v === undefined || v === null || Number.isNaN(v) ? null : typeof v === 'boolean' ? String(+v) : v instanceof Uint8Array ? v : String(v));
+const all = (sql: string, ...p: any[]): any[] => ask(numbered(sql), clean(p));
+const get = (sql: string, ...p: any[]): any => all(sql, ...p)[0];
+const run = (sql: string, ...p: any[]): void => { all(sql, ...p); };
+const val = (sql: string, ...p: any[]): any => { const r = get(sql, ...p); return r ? Object.values(r)[0] : undefined; };
+/** One or more statements without values. */
+const exec = (sql: string): void => { ask(sql, null); };
+const db = { exec, close: () => { void worker.terminate(); } };
+
+// Changes wait for each other, also between two running copies of the app, so checks such as "is there a seat left?" stay true until saved
+const BEGIN = "BEGIN; SET LOCAL lock_timeout='20s'; SET LOCAL idle_in_transaction_session_timeout='30s'; SELECT pg_advisory_xact_lock(4600)";
 let depth = 0;
+// Read together and kept for two seconds: a page asks for several, and each question to the database takes time
+let known: { at: number; v: Record<string, any> } | null = null;
 function tx(fn: () => any): any {
   const sp = 'sp' + depth;
-  db.exec(depth ? `SAVEPOINT ${sp}` : 'BEGIN IMMEDIATE');
+  try { exec(depth ? `SAVEPOINT ${sp}` : BEGIN); } catch (e) { if (!depth) try { exec('ROLLBACK'); } catch { /* the first error matters */ } throw e; }
   depth++;
   try {
     const r = fn();
+    exec(depth > 1 ? `RELEASE ${sp}` : 'COMMIT');
     depth--;
-    db.exec(depth ? `RELEASE ${sp}` : 'COMMIT');
     return r;
   } catch (e) {
     depth--;
-    db.exec(depth ? `ROLLBACK TO ${sp}; RELEASE ${sp}` : 'ROLLBACK');
+    known = null;
+    try { exec(depth ? `ROLLBACK TO ${sp}; RELEASE ${sp}` : 'ROLLBACK'); } catch { /* the first error matters */ }
     throw e;
   }
 }
 
 function insert(table: string, o: Record<string, any>): number {
   const k = Object.keys(o);
-  return Number(run(`INSERT INTO ${table}(${k.join(',')}) VALUES(${k.map(() => '?').join(',')})`, ...Object.values(o)).lastInsertRowid);
+  return val(`INSERT INTO ${table}(${k.join(',')}) VALUES(${k.map(() => '?').join(',')}) RETURNING id`, ...Object.values(o));
 }
 
 function update(table: string, id: any, o: Record<string, any>): void {
@@ -53,53 +88,62 @@ function update(table: string, id: any, o: Record<string, any>): void {
 }
 
 /* ---------- Schema: created from the model; new columns are added on upgrade ---------- */
-const SQLT = { num: 'REAL', money: 'REAL', bool: 'INTEGER DEFAULT 0', ref: 'INTEGER', file: 'INTEGER' };
-const col = f => `${f.name} ${SQLT[f.type] || 'TEXT'}${f.type === 'ref' ? ` REFERENCES ${f.ref}(id)` : f.type === 'file' ? ' REFERENCES files(id)' : ''}`;
-db.exec(`
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS role_perms(role TEXT, module TEXT, level INTEGER, PRIMARY KEY(role,module));
-CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER);`);
-tx(() => {
-  for (const e of Object.values(ENTITIES)) {
-    db.exec(`CREATE TABLE IF NOT EXISTS ${e.key}(id INTEGER PRIMARY KEY AUTOINCREMENT, ${e.fields.map(col).join(', ')}, created_at TEXT DEFAULT (datetime('now','localtime')), created_by INTEGER)`);
-    const have = new Set(all(`PRAGMA table_info(${e.key})`).map(c => c.name));
+const ZONE = (process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone).replace(/[^\w/+-]/g, '');
+const TEXT = 'TEXT COLLATE "C"', INT = 'BIGINT', NOW = `${TEXT} DEFAULT to_char(now() AT TIME ZONE '${ZONE}','YYYY-MM-DD HH24:MI:SS')`, ID = 'id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY';
+const TYPES = { num: 'DOUBLE PRECISION', money: 'DOUBLE PRECISION', bool: INT + ' DEFAULT 0', ref: INT, file: INT };
+function schema(): string {
+  const s: string[] = [], links: string[] = [];
+  const link = (t: string, c: string, to: string, more = '') => links.push(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='f_${t}_${c}') THEN ALTER TABLE ${t} ADD CONSTRAINT f_${t}_${c} FOREIGN KEY(${c}) REFERENCES ${to}(id)${more} DEFERRABLE; END IF; END $$`);
+  s.push(`CREATE TABLE IF NOT EXISTS settings(key ${TEXT} PRIMARY KEY, value ${TEXT})`,
+    `CREATE TABLE IF NOT EXISTS role_perms(role ${TEXT}, module ${TEXT}, level ${INT}, PRIMARY KEY(role,module))`,
+    `CREATE TABLE IF NOT EXISTS counters(name ${TEXT} PRIMARY KEY, n ${INT})`);
+  for (const e of Object.values(ENTITIES) as any[]) {
+    const cols = e.fields.map(f => `${f.name} ${TYPES[f.type] || TEXT}`);
+    s.push(`CREATE TABLE IF NOT EXISTS ${e.key}(${ID}, ${cols.join(', ')}, created_at ${NOW}, created_by ${INT})`);
+    s.push(`ALTER TABLE ${e.key} ${cols.map(c => 'ADD COLUMN IF NOT EXISTS ' + c).join(', ')}`);
     for (const f of e.fields) {
-      if (!have.has(f.name)) db.exec(`ALTER TABLE ${e.key} ADD COLUMN ${col(f)}`);
-      if (f.unique) db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS u_${e.key}_${f.name} ON ${e.key}(${f.name}${SQLT[f.type] ? '' : ' COLLATE NOCASE'})`);
-      else if (f.ref) db.exec(`CREATE INDEX IF NOT EXISTS i_${e.key}_${f.name} ON ${e.key}(${f.name})`);
+      if (f.unique) s.push(`CREATE UNIQUE INDEX IF NOT EXISTS u_${e.key}_${f.name} ON ${e.key}(${TYPES[f.type] ? f.name : `lower(${f.name})`})`);
+      else if (f.ref) s.push(`CREATE INDEX IF NOT EXISTS i_${e.key}_${f.name} ON ${e.key}(${f.name})`);
+      if (f.ref || f.type === 'file') link(e.key, f.name, f.ref || 'files');
     }
-    if (e.uniq) db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS u_${e.key} ON ${e.key}(${e.uniq})`);
+    if (e.uniq) s.push(`CREATE UNIQUE INDEX IF NOT EXISTS u_${e.key} ON ${e.key}(${e.uniq})`);
   }
   // Credentials live apart from the users table so generic reads can never return them
-  db.exec(`
-  CREATE TABLE IF NOT EXISTS credentials(user_id INTEGER PRIMARY KEY REFERENCES users(id), hash TEXT, must_change INTEGER DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), expires INTEGER, via TEXT);
-  CREATE TABLE IF NOT EXISTS otps(contact TEXT PRIMARY KEY, user_id INTEGER, hash TEXT, expires INTEGER, fails INTEGER DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS mpins(user_id INTEGER PRIMARY KEY REFERENCES users(id), hash TEXT, fails INTEGER DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS auth_steps(token TEXT PRIMARY KEY, user_id INTEGER, purpose TEXT, expires INTEGER);
-  CREATE TABLE IF NOT EXISTS webauthn_credentials(cred_id TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), public_key TEXT, counter INTEGER DEFAULT 0, created TEXT DEFAULT (datetime('now','localtime')));
-  CREATE TABLE IF NOT EXISTS totp(user_id INTEGER PRIMARY KEY REFERENCES users(id), secret TEXT, confirmed INTEGER DEFAULT 0, last_step INTEGER DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS webauthn_challenges(user_id INTEGER, kind TEXT, challenge TEXT, expires INTEGER, PRIMARY KEY(user_id, kind));
-  CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, body TEXT, link TEXT, seen INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now','localtime')));
-  CREATE INDEX IF NOT EXISTS i_notif ON notifications(user_id,seen);
-  CREATE TABLE IF NOT EXISTS election_voters(election_id INTEGER, student_id INTEGER, PRIMARY KEY(election_id,student_id)) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS survey_respondents(survey_id INTEGER, user_id INTEGER, PRIMARY KEY(survey_id,user_id)) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS survey_answers(id TEXT PRIMARY KEY, survey_id INTEGER, question_id INTEGER, user_id INTEGER, value TEXT) WITHOUT ROWID;`);
-  if (!all('PRAGMA table_info(sessions)').some(c => c.name === 'via')) db.exec('ALTER TABLE sessions ADD COLUMN via TEXT');
-  // Sign-in codes used to wait in this queue as readable text; they are now sent at once and never stored
-  run("DELETE FROM outbox WHERE subject='Your sign-in code' AND body LIKE 'Your sign-in code is %'");
-  for (const [role, mods] of Object.entries(PERMS)) {
-    for (const [m, l] of Object.entries(mods)) {
-      run('INSERT OR IGNORE INTO role_perms VALUES(?,?,?)', role, m, l);
-    }
-  }
-});
+  s.push(
+    `CREATE TABLE IF NOT EXISTS credentials(user_id ${INT} PRIMARY KEY, hash ${TEXT}, must_change ${INT} DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS sessions(token ${TEXT} PRIMARY KEY, user_id ${INT}, expires ${INT}, via ${TEXT})`,
+    `CREATE TABLE IF NOT EXISTS otps(contact ${TEXT} PRIMARY KEY, user_id ${INT}, hash ${TEXT}, expires ${INT}, fails ${INT} DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS mpins(user_id ${INT} PRIMARY KEY, hash ${TEXT}, fails ${INT} DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS auth_steps(token ${TEXT} PRIMARY KEY, user_id ${INT}, purpose ${TEXT}, expires ${INT})`,
+    `CREATE TABLE IF NOT EXISTS webauthn_credentials(cred_id ${TEXT} PRIMARY KEY, user_id ${INT}, public_key ${TEXT}, counter ${INT} DEFAULT 0, created ${NOW})`,
+    `CREATE TABLE IF NOT EXISTS totp(user_id ${INT} PRIMARY KEY, secret ${TEXT}, confirmed ${INT} DEFAULT 0, last_step ${INT} DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS webauthn_challenges(user_id ${INT}, kind ${TEXT}, challenge ${TEXT}, expires ${INT}, PRIMARY KEY(user_id, kind))`,
+    `CREATE TABLE IF NOT EXISTS notifications(${ID}, user_id ${INT}, title ${TEXT}, body ${TEXT}, link ${TEXT}, seen ${INT} DEFAULT 0, at ${NOW})`,
+    'CREATE INDEX IF NOT EXISTS i_notif ON notifications(user_id,seen)',
+    `CREATE TABLE IF NOT EXISTS election_voters(election_id ${INT}, student_id ${INT}, PRIMARY KEY(election_id,student_id))`,
+    `CREATE TABLE IF NOT EXISTS survey_respondents(survey_id ${INT}, user_id ${INT}, PRIMARY KEY(survey_id,user_id))`,
+    `CREATE TABLE IF NOT EXISTS survey_answers(id ${TEXT} PRIMARY KEY, survey_id ${INT}, question_id ${INT}, user_id ${INT}, value ${TEXT})`,
+    // The contents of uploaded files, so nothing depends on the server's own disk
+    `CREATE TABLE IF NOT EXISTS file_data(file_id ${INT} PRIMARY KEY, data BYTEA)`);
+  for (const t of ['credentials', 'sessions', 'mpins', 'webauthn_credentials', 'totp']) link(t, 'user_id', 'users');
+  link('file_data', 'file_id', 'files', ' ON DELETE CASCADE');
+  const perms = Object.entries(PERMS).flatMap(([role, mods]) => Object.entries(mods as any).map(([m, l]) => `('${role}','${m}',${Number(l)})`));
+  return [...s, ...links, `INSERT INTO role_perms VALUES${perms.join(',')} ON CONFLICT DO NOTHING`].join(';\n');
+}
+{
+  const sql = schema(), version = crypto.createHash('sha256').update(sql.replaceAll(ZONE, '')).digest('hex');
+  const current = () => val("SELECT to_regclass('settings') IS NOT NULL") ? val("SELECT value FROM settings WHERE key='schema_version'") : null;
+  if (current() !== version) tx(() => { if (current() !== version) { exec(sql); run("INSERT INTO settings VALUES('schema_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", version); } });
+}
 
-const setting = (k: string, d: any = ''): any => val('SELECT value FROM settings WHERE key=?', k) ?? d;
-const setSetting = (k: string, v: any) => run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
+const setting = (k: string, d: any = ''): any => {
+  if (!known || Date.now() - known.at > 2000) known = { at: Date.now(), v: Object.fromEntries(all('SELECT key,value FROM settings').map(r => [r.key, r.value])) };
+  return known.v[k] ?? d;
+};
+const setSetting = (k: string, v: any) => { run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v)); known = null; };
 /** Gap-free running numbers, e.g. next('INV-2026-', 5) -> INV-2026-00001 */
 function next(prefix, width = 4) {
-  run('INSERT INTO counters VALUES(?,1) ON CONFLICT(name) DO UPDATE SET n=n+1', prefix);
+  run('INSERT INTO counters VALUES(?,1) ON CONFLICT(name) DO UPDATE SET n=counters.n+1', prefix);
   return prefix + String(val('SELECT n FROM counters WHERE name=?', prefix)).padStart(width, '0');
 }
 const pad = n => String(n).padStart(2, '0');
@@ -109,4 +153,4 @@ const now = () => { const d = new Date(); return `${iso(d)} ${pad(d.getHours())}
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
 const money = n => Math.round((Number(n) || 0) * 100) / 100;
 
-export { db, DATA, all, get, run, val, tx, insert, update, setting, setSetting, next, today, now, addDays, iso, money };
+export { db, all, get, run, val, tx, insert, update, setting, setSetting, next, today, now, addDays, iso, money };

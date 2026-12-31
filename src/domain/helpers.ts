@@ -76,7 +76,7 @@ function results(studentId) {
 }
 
 function attendancePct(studentId) {
-  const r = get("SELECT count(*) n, sum(status IN ('Present','Late')) p FROM attendance WHERE student_id=? AND status<>'Excused'", studentId);
+  const r = get("SELECT count(*) n, count(*) FILTER (WHERE status IN ('Present','Late')) p FROM attendance WHERE student_id=? AND status<>'Excused'", studentId);
   return r.n ? Math.round(r.p / r.n * 1000) / 10 : null;
 }
 

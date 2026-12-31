@@ -7,8 +7,8 @@ Wants=network-online.target
 [Service]
 User=vidyenzo
 WorkingDirectory=/opt/vidyenzo
-Environment=NODE_ENV=production VIDYENZO_DATA=/var/lib/vidyenzo HOST=127.0.0.1 PORT=4600 HTTPS=1 TRUST_PROXY=1 TZ=Asia/Kolkata
-# WEBAUTHN_ORIGIN, SMTP_URL and MAIL_FROM, one per line
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=4600 HTTPS=1 TRUST_PROXY=1 TZ=Asia/Kolkata
+# DATABASE_URL, WEBAUTHN_ORIGIN, SMTP_URL and MAIL_FROM, one per line
 EnvironmentFile=/etc/vidyenzo.env
 ExecStart=/usr/bin/node dist/src/server.js
 Restart=always
@@ -16,7 +16,6 @@ RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/vidyenzo
 PrivateTmp=true
 
 [Install]

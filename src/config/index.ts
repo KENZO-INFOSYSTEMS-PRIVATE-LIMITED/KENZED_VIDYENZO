@@ -1,12 +1,19 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { parseEnv } from 'node:util';
 
 // Compiled file is dist/src/config/index.js, so the project root is three levels up.
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-// Railway sets these itself: the first always, the second when a volume (permanent disk) is attached
-const RAILWAY = !!process.env.RAILWAY_ENVIRONMENT_NAME;
-const VOLUME = process.env.RAILWAY_VOLUME_MOUNT_PATH;
-const DATA = process.env.VIDYENZO_DATA || VOLUME || path.join(ROOT, 'data');
-const DATA_IS_TEMPORARY = RAILWAY && !VOLUME;
+const RAILWAY = !!process.env.RAILWAY_ENVIRONMENT_NAME; // set by Railway itself
+
+/** The PostgreSQL address: from the environment, or on a developer's computer from a .env file (never committed). */
+function databaseUrl(): string {
+  let v = process.env.DATABASE_URL || '';
+  for (const f of ['.env', 'apps/api/.env']) if (!v && fs.existsSync(path.join(ROOT, f))) v = parseEnv(fs.readFileSync(path.join(ROOT, f), 'utf8')).DATABASE_URL || '';
+  return v.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+}
+const DATABASE_URL = databaseUrl();
+const DATABASE_IS_LOCAL = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(DATABASE_URL);
 const PUBLIC = path.join(ROOT, 'public');
 
 const PORT = Number(process.env.PORT || 4600);
@@ -57,8 +64,8 @@ const SECURITY_HEADERS: Record<string, string> = {
 export {
   ROOT,
   RAILWAY,
-  DATA,
-  DATA_IS_TEMPORARY,
+  DATABASE_URL,
+  DATABASE_IS_LOCAL,
   PUBLIC,
   PORT,
   HOST,

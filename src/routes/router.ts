@@ -24,7 +24,7 @@ async function handle(req, res) {
   const ip = (RAILWAY && String(req.headers['x-real-ip'] || '')) || (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
   const token = (/(?:^|;\s*)vz=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
 
-  if (p === '/healthz') return send(res, 200, { ok: !!val('SELECT 1') });
+  if (p === '/healthz') return send(res, 200, { ok: true }); // hosts ask this every few seconds; asking the database each time would keep a sleeping one awake and use up its free hours
   if (!/^\/(api|files|print|verify)\//.test(p)) return serveStatic(res, p);
   if (p.startsWith('/verify/')) return send(res, 200, printDoc.verify(p.slice(8)), STATIC_MIME['.html']);
 
@@ -127,13 +127,11 @@ async function handle(req, res) {
     const name = m[1];
     const b = await readJson(req);
     if (!Object.hasOwn(actions, name)) fail('Unknown action.', 404);
-    const r = ASYNC.has(name)
+    const r = ASYNC.has(name) || READS.has(name)
       ? await actions[name](b, u)
       : tx(() => {
           const r = actions[name](b, u);
-          if (!READS.has(name)) {
-            A.audit(r && r.noAudit ? { username: 'anonymous' } : u, name, null, r && r.noAudit ? null : Number(b.id) || null, r && r.noAudit ? '' : r && r.message);
-          }
+          A.audit(r && r.noAudit ? { username: 'anonymous' } : u, name, null, r && r.noAudit ? null : Number(b.id) || null, r && r.noAudit ? '' : r && r.message);
           return r;
         });
     return send(res, 200, r || {});

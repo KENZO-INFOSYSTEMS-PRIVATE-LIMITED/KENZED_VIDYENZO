@@ -16,6 +16,7 @@
     "start": "npm run build && node dist/src/server.js",
     "init": "node dist/scripts/init.js",
     "backup": "node dist/scripts/backup.js",
+    "restore": "node dist/scripts/restore.js",
     "test": "npm run build && node dist/test/e2e.js && node dist/test/hosting.js",
     "build:apps": "npm run build:shared && npm run build:api && npm run build:web",
     "build:shared": "npm --workspace @vidyenzo/shared run build",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "concurrently": "^10.1.0",
     "typescript": "^5.9.3"
@@ -37,6 +39,7 @@
   "dependencies": {
     "@simplewebauthn/server": "^14.2.1",
     "nodemailer": "^11.4.1",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4"
   }
 }

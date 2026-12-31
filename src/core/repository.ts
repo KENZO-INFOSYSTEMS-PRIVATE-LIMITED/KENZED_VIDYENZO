@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { DATA } from '../config';
 import { all, get, run, val, tx, insert, update } from './db';
 import { ENTITIES, ROLES } from '../domain/model';
 import * as A from './auth';
@@ -31,7 +28,7 @@ function list(u: any, e: any, q: any, forExport?: any) {
   const text = String(q.get('q') || '').trim().slice(0, 100);
   if (text) {
     const cs = fields.filter(f => !['bool', 'file', 'money', 'num'].includes(f.type)).map(f => f.ref ? f.name + '__label' : f.name);
-    conds.push('(' + cs.map(c => `${c} LIKE ? ESCAPE '\\'`).join(' OR ') + ')');
+    conds.push('(' + cs.map(c => `${c} ILIKE ? ESCAPE '\\'`).join(' OR ') + ')');
     cs.forEach(() => p.push('%' + text.replace(/[\\%_]/g, '\\$&') + '%'));
   }
   for (const f of fields) {
@@ -48,7 +45,7 @@ function list(u: any, e: any, q: any, forExport?: any) {
   const size = forExport ? 50000 : Math.min(200, Math.max(1, Number(q.get('size')) || 25));
   const page = Math.max(1, Number(q.get('page')) || 1);
   return {
-    rows: all(`SELECT * ${base} ORDER BY ${sort} ${desc ? 'DESC' : 'ASC'}, id DESC LIMIT ${size} OFFSET ${forExport ? 0 : (page - 1) * size}`, ...p),
+    rows: all(`SELECT * ${base} ORDER BY ${sort} ${desc ? 'DESC NULLS LAST' : 'ASC NULLS FIRST'}, id DESC LIMIT ${size} OFFSET ${forExport ? 0 : (page - 1) * size}`, ...p),
     total: val(`SELECT count(*) ${base}`, ...p),
     page,
     size,
@@ -171,7 +168,6 @@ function remove(u, e, id) {
     run(`DELETE FROM ${e.key} WHERE id=?`, id);
     A.audit(u, 'delete', e.key, id);
   });
-  if (e.key === 'files') fs.rm(path.join(DATA, 'uploads', old.stored), { force: true }, () => {});
 }
 
 function importRows(u, e, rows) {

@@ -1,7 +1,7 @@
 import { all, get, val, setting, today, addDays, money } from '../../core/db';
 import { fail, need, level, access } from '../../core/auth';
 import { ENTITIES } from '../model';
-import { countOf, GRADES, results, attendancePct, canSeeStudent, openSurveys } from '../helpers';
+import { countOf, GRADES, grade, results, attendancePct, canSeeStudent, openSurveys } from '../helpers';
 
 export const actions: Record<string, (b: any, u: any) => any> = {
   'portal.student'(b, u) {
@@ -43,7 +43,7 @@ export const actions: Record<string, (b: any, u: any) => any> = {
       courses: all("SELECT c.id,c.code,c.name,c.semester,(SELECT count(*) FROM students s JOIN batches b ON b.id=s.batch_id WHERE b.program_id=c.program_id AND b.semester=c.semester AND s.status='Active') students FROM courses c WHERE c.faculty_id=? ORDER BY c.code", eid),
       grading: all("SELECT a.title,count(*) n FROM submissions s JOIN assignments a ON a.id=s.assignment_id JOIN courses c ON c.id=a.course_id WHERE c.faculty_id=? AND s.status<>'Graded' GROUP BY a.id", eid),
       exams: all('SELECT x.id,x.name,x.held_on FROM exams x JOIN courses c ON c.id=x.course_id WHERE c.faculty_id=? AND x.published=0 ORDER BY x.held_on', eid),
-      tasks: all("SELECT id,title,due_on,priority,status FROM tasks WHERE assignee_id=? AND status<>'Done' ORDER BY due_on LIMIT 8", eid),
+      tasks: all("SELECT id,title,due_on,priority,status FROM tasks WHERE assignee_id=? AND status<>'Done' ORDER BY due_on NULLS FIRST LIMIT 8", eid),
     };
   },
   'portal.applicant'(b, u) {
@@ -91,9 +91,9 @@ export const actions: Record<string, (b: any, u: any) => any> = {
     return {
       kpis: k,
       queue: q,
-      attendance: may('attendance') ? all("SELECT date label, round(sum(status IN ('Present','Late'))*100.0/count(*),1) value FROM attendance WHERE status<>'Excused' GROUP BY date ORDER BY date DESC LIMIT 14").reverse() : null,
+      attendance: may('attendance') ? all("SELECT date label, round(count(*) FILTER (WHERE status IN ('Present','Late'))*100.0/count(*),1) value FROM attendance WHERE status<>'Excused' GROUP BY date ORDER BY date DESC LIMIT 14").reverse() : null,
       calendar: all("SELECT title,starts_on,kind FROM calendar_entries WHERE audience<>'Students' AND coalesce(ends_on,starts_on)>=? ORDER BY starts_on LIMIT 6", today()),
-      tasks: u.employee_id ? all("SELECT title,due_on,priority FROM tasks WHERE assignee_id=? AND status<>'Done' ORDER BY due_on LIMIT 5", u.employee_id) : [],
+      tasks: u.employee_id ? all("SELECT title,due_on,priority FROM tasks WHERE assignee_id=? AND status<>'Done' ORDER BY due_on NULLS FIRST LIMIT 5", u.employee_id) : [],
     };
   },
   analytics(b, u) {
@@ -111,12 +111,13 @@ export const actions: Record<string, (b: any, u: any) => any> = {
     o.programs = all(`SELECT p.code label,count(s.id) value FROM programs p JOIN batches b ON b.program_id=p.id JOIN students s ON s.batch_id=b.id AND s.status='Active' WHERE 1=1 ${P('p.id')} GROUP BY p.id ORDER BY value DESC`);
     o.collections = all(`SELECT substr(y.paid_on,1,7) label,sum(y.amount) value FROM payments y JOIN students s ON s.id=y.student_id JOIN batches b ON b.id=s.batch_id WHERE y.reversed=0 ${P('b.program_id')} GROUP BY 1 ORDER BY 1 DESC LIMIT 12`).reverse();
     o.dues = all(`SELECT p.code label,sum(i.balance) value FROM invoices i JOIN students s ON s.id=i.student_id JOIN batches b ON b.id=s.batch_id JOIN programs p ON p.id=b.program_id WHERE i.balance>0 ${P('p.id')} GROUP BY p.id ORDER BY value DESC`);
-    o.attendance = all(`SELECT c.code label,round(sum(a.status IN ('Present','Late'))*100.0/count(*),1) value FROM attendance a JOIN courses c ON c.id=a.course_id WHERE a.status<>'Excused' ${P('c.program_id')} GROUP BY c.id ORDER BY value LIMIT 10`);
+    o.attendance = all(`SELECT c.code label,round(count(*) FILTER (WHERE a.status IN ('Present','Late'))*100.0/count(*),1) value FROM attendance a JOIN courses c ON c.id=a.course_id WHERE a.status<>'Excused' ${P('c.program_id')} GROUP BY c.id ORDER BY value LIMIT 10`);
     const g: any = {};
-    for (const s of all(`SELECT s.id FROM students s JOIN batches b ON b.id=s.batch_id WHERE s.status='Active' ${P('b.program_id')}`)) {
-      for (const m of results(s.id).semesters) {
-        for (const c of m.courses) g[c.grade] = (g[c.grade] || 0) + 1;
-      }
+    // One question for everyone: asking per student takes minutes in a large institute
+    for (const r of all(`SELECT sum(CASE WHEN m.absent=1 THEN 0 ELSE m.marks/x.max_marks*x.weight END)*1.0/sum(x.weight)*100 pct FROM marks m JOIN exams x ON x.id=m.exam_id JOIN students s ON s.id=m.student_id JOIN batches b ON b.id=s.batch_id
+      WHERE x.published=1 AND s.status='Active' ${P('b.program_id')} GROUP BY m.student_id,x.course_id`)) {
+      const k = grade(Math.round(r.pct * 10) / 10)[1];
+      g[k] = (g[k] || 0) + 1;
     }
     o.grades = GRADES.map(x => ({ label: x[1], value: g[x[1]] || 0 }));
     o.placements = all(`SELECT a.status label,count(*) value FROM drive_applications a JOIN students s ON s.id=a.student_id JOIN batches b ON b.id=s.batch_id WHERE 1=1 ${P('b.program_id')} GROUP BY a.status ORDER BY value DESC`);

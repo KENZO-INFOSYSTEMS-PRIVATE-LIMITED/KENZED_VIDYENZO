@@ -1,16 +1,17 @@
 # Putting Vidyenzo online
 
-This puts the server and portal in `src/` and `public/` on one machine: password, OTP, MPIN and fingerprint sign-in, the database and all uploads. `apps/web` and `apps/api` hold only the settings for Vercel and Railway, plus an older version of the app that is no longer deployed.
+This puts the server and portal in `src/` and `public/` on one machine: password, OTP, MPIN and fingerprint sign-in. Every record and uploaded file is kept in a PostgreSQL database, such as Neon. `apps/web` and `apps/api` hold only the settings for Vercel and Railway, plus an older version of the app that is no longer deployed.
 
 You need:
 
-- a Linux server that stays on and keeps its disk. 2 CPU cores and 4 GB of memory is a sensible start for one institute. An Indian data centre keeps student data in the country.
+- a PostgreSQL database, and its address (`DATABASE_URL`)
+- a server, in the same region as the database. Each page asks the database several questions one after another, so distance makes every page slow. Choosing India for both keeps student data in the country.
 - a domain name, such as `erp.college.edu`, pointing to the server, with ports 80 and 443 open
 - a mail account the server can send from, for sign-in codes
 
 **Choose the address carefully.** Fingerprint sign-in is tied to it. If it changes, everyone must set up their fingerprint again.
 
-Do not copy the demo `data` folder to the server. Its logins share a published password, and the app refuses to serve it online.
+The demo logins share a published password, so the app refuses to serve a demo database online.
 
 ## Option A: with Docker (recommended)
 
@@ -43,12 +44,12 @@ Caddy fetches and renews the HTTPS certificate. A backup is made when the servic
 2. Create the service user, folders, settings and institute:
    ```
    sudo useradd --system vidyenzo
-   sudo install -d -o vidyenzo -m 700 /var/lib/vidyenzo /var/backups/vidyenzo
+   sudo install -d -o vidyenzo -m 700 /var/backups/vidyenzo
    sudo install -m 600 deploy/env.example /etc/vidyenzo.env
    sudo nano /etc/vidyenzo.env
-   sudo -u vidyenzo VIDYENZO_DATA=/var/lib/vidyenzo node dist/scripts/init.js admin@college.edu "College name"
+   sudo sh -c 'set -a; . /etc/vidyenzo.env; exec node dist/scripts/init.js "$@"' init admin@college.edu "College name"
    ```
-   In `/etc/vidyenzo.env`, set `WEBAUTHN_ORIGIN` to the full address, with `https://`.
+   In `/etc/vidyenzo.env`, put quotes around `DATABASE_URL` and set `WEBAUTHN_ORIGIN` to the full address, with `https://`.
 3. Start the service (check that `which node` says `/usr/bin/node`, or change the path in the file):
    ```
    sudo cp deploy/vidyenzo.service /etc/systemd/system/
@@ -61,29 +62,28 @@ Caddy fetches and renews the HTTPS certificate. A backup is made when the servic
        reverse_proxy 127.0.0.1:4600
    }
    ```
-5. Add a daily backup with `sudo crontab -u vidyenzo -e`:
+5. Add a daily backup with `sudo crontab -e`:
    ```
-   30 1 * * * VIDYENZO_DATA=/var/lib/vidyenzo node /opt/vidyenzo/dist/scripts/backup.js /var/backups/vidyenzo 14
+   30 1 * * * set -a; . /etc/vidyenzo.env; node /opt/vidyenzo/dist/scripts/backup.js /var/backups/vidyenzo 14
    ```
 
-## Option C: Railway, with or without Vercel
+## Option C: Render, with or without Vercel
 
-This runs the same server and pages as options A and B. Railway alone is enough: its address shows the whole portal. Vercel can sit in front and shows the same pages.
+This runs the same server and pages as options A and B. Render alone is enough: its address shows the whole portal. Vercel can sit in front and shows the same pages.
 
-1. In the Railway service settings, leave Root Directory empty and use:
-   - Build command: `npm run build --workspace=@vidyenzo/api`
-   - Start command: `npm run start --workspace=@vidyenzo/api`
-   - Watch paths: empty. If it lists only `apps/api`, Railway skips changes to `src/` and `public/` and falls behind Vercel.
-2. Attach a volume to the service with the mount path `/data`. Without it, every record is lost at each deploy.
-3. Add the variable `TZ` = `Asia/Kolkata`. You can also set `ADMIN_EMAIL` and `INSTITUTE_NAME` before the first start; without them the administrator signs in as `admin` and you set the name later under Institute Setup, Settings. Do not set `HOST` or `PORT`.
-4. Deploy. The first start prints the administrator's username and one-time password in the deploy log. Sign in and change it straight away.
-5. Generate a public domain under Networking and open it.
-6. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Check that your Railway plan allows outgoing SMTP; if not, use a gateway address in Settings.
-7. For Vercel: Root Directory `apps/web`, preset Next.js. It uses the Railway address written in `apps/web/next.config.ts`; to use another server, set the variable `API_URL` and redeploy.
+1. Create a Web Service from the repository, **in the same region as the database** (Ohio for a Neon address containing `us-east-2`). The region cannot be changed later.
+   - Root Directory: empty
+   - Build command: `npm ci --include=dev && npm run build`
+   - Start command: `node dist/src/server.js`
+   - Health check path: `/healthz`
+2. Environment variables: `DATABASE_URL`, `HOST`=`0.0.0.0`, `HTTPS`=`1`, `TRUST_PROXY`=`1`, `TZ`=`Asia/Kolkata`, `NODE_VERSION`=`26.13.1`. For an empty database also `ADMIN_EMAIL` and `INSTITUTE_NAME`. Do not set `PORT`. No disk is needed.
+3. Deploy. If the database was empty, the log shows the administrator's one-time password. Sign in and change it straight away.
+4. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Render's free services cannot use the email ports.
+5. For Vercel: Root Directory `apps/web`, preset Next.js, and the variable `API_URL` set to the Render address. Redeploy after changing it.
+
+Railway works the same way, with `DATABASE_URL` as a service variable.
 
 Give people one address only. Fingerprint sign-in is tied to the address where it was set up.
-
-Keep one replica: the database is a file on the volume. Turn on volume backups in Railway.
 
 ## First sign-in and codes
 
@@ -99,14 +99,14 @@ Whether each code was sent is shown under Messaging & Notifications, Email & SMS
 
 ## Backups
 
+Options A and B make a daily backup file. With option C, use your database provider's backups, and also run `npm run backup -- <folder>` now and then on a computer with `DATABASE_URL` set.
+
 Copy the backup folder to another machine or cloud storage as well: a backup on the same disk is lost with it. Backups hold every record, plus the Koha and gateway passwords as plain text, so protect them like the server.
 
-**To restore**, stop the app, replace the contents of the data folder with `vidyenzo.db` and `uploads` from one backup, delete any `vidyenzo.db-wal` and `vidyenzo.db-shm` left there, and start the app. With Docker:
+**To restore**, create a new, empty database, set `DATABASE_URL` to it, and run the command below. It refuses a database that already has users. Then start the app with the new address.
 
 ```
-docker compose stop app backup
-docker compose run --rm --no-deps -v ./backups:/backups app sh -c "rm -rf /data/* && cp -r /backups/BACKUP-NAME/* /data/"
-docker compose up -d
+node dist/scripts/restore.js backups/BACKUP-NAME.json.gz
 ```
 
 Practise this once before you go live.

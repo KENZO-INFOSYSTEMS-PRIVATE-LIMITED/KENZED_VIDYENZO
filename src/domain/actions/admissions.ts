@@ -30,7 +30,7 @@ export const actions: Record<string, (b: any, u: any) => any> = {
     if (a.status !== 'Offered') fail('Only applicants with an offer can be admitted.');
     const batch = row('batches', b.batch_id, 'batch');
     if (batch.program_id !== a.program_id) fail('Choose a batch of the program they applied for.');
-    if (val('SELECT 1 FROM students WHERE email=? COLLATE NOCASE', a.email)) fail('A student with this email already exists.');
+    if (val('SELECT 1 FROM students WHERE lower(email)=lower(?)', a.email)) fail('A student with this email already exists.');
     const s: any = { name: a.name, email: a.email, phone: a.phone, batch_id: batch.id, dob: a.dob, gender: a.gender, category: a.category, guardian_name: a.guardian_name, address: a.address, status: 'Active', created_by: u.id };
     hooks.students.before(s, null, u);
     const sid = insert('students', s);
@@ -59,7 +59,7 @@ export const actions: Record<string, (b: any, u: any) => any> = {
   'campaign.report'(b, u) {
     need(u, 'campaigns', 1);
     const c = row('campaigns', b.id);
-    const r = get("SELECT count(*) leads, coalesce(sum(status='Converted'),0) won FROM enquiries WHERE campaign_id=?", c.id);
+    const r = get("SELECT count(*) leads, count(*) FILTER (WHERE status='Converted') won FROM enquiries WHERE campaign_id=?", c.id);
     return {
       title: c.name,
       facts: [

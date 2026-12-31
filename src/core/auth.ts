@@ -25,7 +25,7 @@ function startSession(userId, via = 'password') {
   const token = crypto.randomBytes(32).toString('base64url');
   run('DELETE FROM sessions WHERE expires<?', Date.now());
   run('INSERT INTO sessions(token,user_id,expires,via) VALUES(?,?,?,?)', sha(token), userId, Date.now() + TTL, via);
-  run("UPDATE users SET last_login=datetime('now','localtime') WHERE id=?", userId);
+  run('UPDATE users SET last_login=? WHERE id=?', new Date().toLocaleString('sv-SE'), userId);
   return token;
 }
 
@@ -33,7 +33,7 @@ function login(username, password, ip) {
   const key = ip + '|' + String(username).toLowerCase();
   const t = tries.get(key) || { n: 0, at: 0 };
   if (t.n >= 6 && Date.now() - t.at < 10 * 60e3) fail('Too many attempts. Try again in 10 minutes.', 429);
-  const u = get('SELECT u.id,u.active,c.hash FROM users u JOIN credentials c ON c.user_id=u.id WHERE u.username=? COLLATE NOCASE', String(username || ''));
+  const u = get('SELECT u.id,u.active,c.hash FROM users u JOIN credentials c ON c.user_id=u.id WHERE lower(u.username)=lower(?)', String(username || ''));
   if (!check(password || '', u && u.hash) || !u.active) {
     if (tries.size > 10000) tries.clear();
     tries.set(key, { n: Date.now() - t.at > 10 * 60e3 ? 1 : t.n + 1, at: Date.now() });
@@ -45,12 +45,13 @@ function login(username, password, ip) {
 
 function userFrom(token) {
   if (!token) return null;
-  const u = get(`SELECT u.*, c.must_change AND coalesce(x.via,'password')='password' must_change, s.batch_id FROM sessions x JOIN users u ON u.id=x.user_id JOIN credentials c ON c.user_id=u.id
+  const u = get(`SELECT u.*, (c.must_change=1 AND coalesce(x.via,'password')='password') must_change, s.batch_id,
+    (SELECT json_object_agg(module,level) FROM role_perms WHERE role=u.role) perms FROM sessions x JOIN users u ON u.id=x.user_id JOIN credentials c ON c.user_id=u.id
     LEFT JOIN students s ON s.id=u.student_id WHERE x.token=? AND x.expires>? AND u.active=1`, sha(token), Date.now());
   if (!u) return null;
   u.perms = u.role === 'admin'
     ? Object.fromEntries(MODULES.map(m => [m.id, 2]))
-    : Object.fromEntries(all('SELECT module,level FROM role_perms WHERE role=?', u.role).map(r => [r.module, r.level]));
+    : u.perms || {};
   u.kind = u.role === 'applicant' ? 'applicant' : u.role === 'student' ? 'student' : 'employee';
   if (u.kind !== 'employee') u.perms = {}; // these roles only ever see their own rows
   return u;
@@ -71,7 +72,7 @@ function checkStrength(pw) {
 /** Creates a login. Returns {username, password} with a one-time password unless one is given. */
 function createUser({ username, name, role, employee_id, student_id, password }: any): any {
   if (!Object.hasOwn(ROLES, role)) fail('Unknown role.');
-  if (val('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', username)) fail('A login with this username already exists.');
+  if (val('SELECT 1 FROM users WHERE lower(username)=lower(?)', username)) fail('A login with this username already exists.');
   const temp = password || tempPassword();
   return tx(() => {
     const id = insert('users', { username, name, role, employee_id, student_id, active: 1 });
@@ -142,7 +143,7 @@ function findByContact(key) {
   const email = "coalesce(s.email,e.email,a.email,CASE WHEN u.username LIKE '%@%' THEN u.username END)";
   return get(`SELECT u.id, ${email} email, coalesce(s.phone,e.phone,a.phone) phone
     FROM users u LEFT JOIN students s ON s.id=u.student_id LEFT JOIN employees e ON e.id=u.employee_id LEFT JOIN applications a ON a.user_id=u.id
-    WHERE u.active=1 AND ${isMail(key) ? `lower(${email})=?` : "substr(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),-10)=?"} ORDER BY u.id LIMIT 1`, key) || null;
+    WHERE u.active=1 AND ${isMail(key) ? `lower(${email})=?` : "right(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),10)=?"} ORDER BY u.id LIMIT 1`, key) || null;
 }
 
 function sendOtp(contact, ip): { code?: string; channel?: string; recipient?: string } {
@@ -216,6 +217,7 @@ function loginMpin(token, mpin) {
 }
 
 export {
+  hash,
   Fail,
   fail,
   sendOtp,

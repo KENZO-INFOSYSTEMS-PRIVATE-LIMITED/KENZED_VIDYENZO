@@ -12,27 +12,29 @@ Needs [Node.js](https://nodejs.org) 24 or newer. Run `npm install` once (it inst
 npm start
 ```
 
+The app needs a PostgreSQL database. Copy `.env.example` to `.env` and set `DATABASE_URL`.
+
 `npm start` compiles the TypeScript sources in `src/` into `dist/` and starts the server.
 
-Open http://127.0.0.1:4600 (on Windows, double-click `start.bat`). The first start creates a fictional institute. Use the "Try the demo as" buttons to sign in as any role. Demo logins can also be typed in; their shared password is `DEMO_PASSWORD` in `src/db/seed.js`.
+Open http://127.0.0.1:4600 (on Windows, double-click `start.bat`). If the database is empty and runs on this computer, the first start creates a fictional institute. Use the "Try the demo as" buttons to sign in as any role. Demo logins can also be typed in; their shared password is `DEMO_PASSWORD` in `src/db/seed.js`.
 
-To start the demo again from scratch, stop the server and delete the `data` folder.
+An empty database in the cloud becomes a real institute instead, and its administrator's one-time password is printed. Anyone who starts the app with the live `DATABASE_URL` works on the live records, so use a separate database for development.
 
 ## Set up a real institute
 
 ```bash
-set VIDYENZO_DATA=D:\vidyenzo-data
+set DATABASE_URL=postgresql://user:password@host/database
 npm run init -- admin@college.edu "College name"
 npm start
 ```
 
-This creates an empty database and prints a one-time administrator password. Then add, in this order: campus and departments, employees, programs, batches, courses, students. Most tables accept CSV import.
+This fills an empty database and prints a one-time administrator password. Then add, in this order: campus and departments, employees, programs, batches, courses, students. Most tables accept CSV import.
 
 See [`.env.example`](.env.example) for all configuration options.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `VIDYENZO_DATA` | Folder for the database and uploads. Back up this whole folder. | `data` |
+| `DATABASE_URL` | PostgreSQL address. Holds every record and uploaded file. Read from `.env` or `apps/api/.env` if not set. | required |
 | `PORT`, `HOST` | Address to listen on. Use `HOST=0.0.0.0` to serve a network. | `4600`, `127.0.0.1` |
 | `HTTPS=1` | Set when an HTTPS proxy is in front, so cookies are marked secure. | off |
 | `ALLOW_DEMO=1` | Allow running a demo database on a non-loopback address (not recommended). | off |
@@ -76,7 +78,7 @@ To put it online for real users, follow [DEPLOY.md](DEPLOY.md). A database with 
 ├── src/                   # TypeScript sources (compiled to dist/)
 │   ├── server.ts          # HTTP server bootstrap & startup checks
 │   ├── config/            # Environment variables, paths, MIME types, security headers
-│   ├── core/              # Infrastructure: SQLite DB, errors, auth/RBAC, HTTP helpers, CRUD repo, files
+│   ├── core/              # Infrastructure: PostgreSQL access, errors, auth/RBAC, HTTP helpers, CRUD repo, files
 │   ├── domain/
 │   │   ├── model.js       # Modules, entities, fields, roles, and default permissions
 │   │   ├── helpers.js     # Shared domain helpers (ledger, invoices, results, clearance, etc.)
@@ -99,10 +101,10 @@ To put it online for real users, follow [DEPLOY.md](DEPLOY.md). A database with 
 
 ## Verification
 
-Run the full end-to-end test suite against a temporary SQLite database:
+Run the full end-to-end test suite. It creates and removes its own databases on a PostgreSQL server on this computer; `test/testdb.ts` says how to start one:
 
 ```bash
 npm test
 ```
 
-Data is stored in SQLite, which suits one institute on one server. Serving many institutes from one installation would need a different database.
+Data is stored in PostgreSQL. The server handles one database question at a time, which suits one institute; host it in the same region as the database, or every page is slow.

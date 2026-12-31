@@ -1,6 +1,6 @@
 # Architecture
 
-Vidyenzo is a zero-dependency Node.js (v24+) Education ERP backed by SQLite (`node:sqlite`).
+Vidyenzo is a zero-dependency Node.js (v24+) Education ERP backed by PostgreSQL.
 
 ## Request flow
 
@@ -22,7 +22,7 @@ src/routes/router.js       (Static files, /verify, CSRF guard, auth check, API d
    └── External APIs   ──► src/services/integrations.js
                                     │
                                     ▼
-                             src/core/db.js (SQLite WAL + schema synced from src/domain/model.js)
+                             src/core/db.ts (PostgreSQL through db-worker.ts + schema synced from src/domain/model.ts)
 ```
 
 ## Layer responsibilities
@@ -30,7 +30,7 @@ src/routes/router.js       (Static files, /verify, CSRF guard, auth check, API d
 | Layer | Responsibility |
 |---|---|
 | `src/config/` | Environment variables, resolved paths (`ROOT`, `DATA`, `PUBLIC`), upload limits, MIME maps, and CSP/security headers. |
-| `src/core/` | Framework-free infrastructure: database wrapper & schema sync, error types & SQLite error mapping, scrypt auth & RBAC, HTTP/CSV helpers, generic entity repository, and file upload/streaming authorization. |
+| `src/core/` | Framework-free infrastructure: database wrapper & schema sync, error types & database error mapping, scrypt auth & RBAC, HTTP/CSV helpers, generic entity repository, and file upload/streaming authorization. |
 | `src/domain/` | All ERP business rules: `model.js` defines modules, tables, fields, and roles; `hooks.js` enforces invariants on generic CRUD saves/deletes; `helpers.js` provides shared calculations (ledger postings, invoices, SGPA/CGPA, clearance); `actions/` exposes named business operations split by functional area. |
 | `src/services/` | Output rendering and external integrations: printable HTML documents, certificate verification page, Tally XML export, Koha REST search, and outbound email/SMS gateway flushing. |
 | `src/routes/` | HTTP request routing, public application submission with IP rate limiting, and session boot payload assembly. |

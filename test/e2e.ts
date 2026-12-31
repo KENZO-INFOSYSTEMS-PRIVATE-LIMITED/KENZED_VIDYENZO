@@ -1,11 +1,10 @@
 /* End-to-end checks against a real server on a throwaway database. Run: npm test */
 import { spawn } from 'node:child_process';
 import * as crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vidyenzo-test-')), PORT = 4699, BASE = `http://127.0.0.1:${PORT}`;
+import { newDb, dropAll } from './testdb';
+const PORT = 4699, BASE = `http://127.0.0.1:${PORT}`;
 import { MODULES } from '../src/domain/model';
 let pass = 0, bad = 0;
 const ok = (c: any, name: string, info?: any) => { if (c) pass++; else { bad++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); } };
@@ -360,6 +359,8 @@ async function main() {
   await totpTests();
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
-const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGIN: `http://localhost:${PORT}` }, stdio: ['ignore', 'pipe', 'inherit'] });
-srv.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); console.log(`${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0); });
+newDb().then(DATABASE_URL => {
+const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, DATABASE_URL, PORT: String(PORT), HOST: '127.0.0.1', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGIN: `http://localhost:${PORT}` }, stdio: ['ignore', 'pipe', 'inherit'] });
+srv.on('exit', async () => { await dropAll(); console.log(`${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0); });
 srv.stdout.on('data', async d => { if (!/running/.test(d)) return; try { await main(); } catch (e) { bad++; console.log(e); } srv.kill(); });
+}).catch(e => { console.error('The tests need PostgreSQL, see test/testdb.ts. ' + (e.message || e.code)); process.exit(1); });

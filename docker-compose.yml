@@ -6,10 +6,10 @@ services:
     init: true
     restart: unless-stopped
     environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the .env file}
       WEBAUTHN_ORIGIN: https://${DOMAIN:?Set DOMAIN in the .env file}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
-    volumes: [data:/data]
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -27,8 +27,9 @@ services:
     restart: unless-stopped
     depends_on: [app]
     healthcheck: { disable: true }
-    volumes: [data:/data, ./backups:/backups]
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    volumes: [./backups:/backups]
     command: sh -c "while true; do node dist/scripts/backup.js /backups 14; sleep 86400; done"
 volumes:
-  data:
   caddy:

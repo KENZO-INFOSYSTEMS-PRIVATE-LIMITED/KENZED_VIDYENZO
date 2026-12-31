@@ -1,8 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DATA, UPLOAD_TYPES, SECURITY_HEADERS } from '../config';
-import { get, val, insert } from './db';
+import { UPLOAD_TYPES, SECURITY_HEADERS } from '../config';
+import { get, val, run, tx, insert } from './db';
 import { ENTITIES } from '../domain/model';
 import * as A from './auth';
 import { fail } from './errors';
@@ -15,20 +14,21 @@ function saveFile(u, q, buf) {
   // "Linked" files are visible only through the record they are attached to
   const vis = ['Private', 'Staff', 'Everyone'].includes(q.get('visibility')) && u.kind !== 'applicant' ? q.get('visibility') : 'Linked';
   if (vis === 'Everyone' && u.kind !== 'employee') fail('Only staff can share a file with everyone.', 403);
-  const stored = crypto.randomUUID();
-  fs.writeFileSync(path.join(DATA, 'uploads', stored), buf);
-  const id = insert('files', {
-    name,
-    folder: String(q.get('folder') || '').slice(0, 100) || null,
-    visibility: vis,
-    size: buf.length,
-    mime: UPLOAD_TYPES[ext],
-    owner_id: u.id,
-    stored,
-    created_by: u.id,
+  return tx(() => {
+    const id = insert('files', {
+      name,
+      folder: String(q.get('folder') || '').slice(0, 100) || null,
+      visibility: vis,
+      size: buf.length,
+      mime: UPLOAD_TYPES[ext],
+      owner_id: u.id,
+      stored: crypto.randomUUID(),
+      created_by: u.id,
+    });
+    run('INSERT INTO file_data VALUES(?,?)', id, buf);
+    A.audit(u, 'upload', 'files', id, name);
+    return { id, name };
   });
-  A.audit(u, 'upload', 'files', id, name);
-  return { id, name };
 }
 
 function mayReadFile(u, f) {
@@ -48,16 +48,16 @@ function mayReadFile(u, f) {
 function serveFile(res, u, fileId) {
   const f = get('SELECT * FROM files WHERE id=?', fileId);
   if (!f || !mayReadFile(u, f)) fail('That file was not found.', 404);
-  const disk = path.join(DATA, 'uploads', f.stored);
-  if (!fs.existsSync(disk)) fail('That file is missing from storage.', 404);
+  const data = val('SELECT data FROM file_data WHERE file_id=?', f.id);
+  if (!data) fail('That file is missing from storage.', 404);
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     'Content-Type': f.mime,
-    'Content-Length': f.size,
+    'Content-Length': data.length,
     'Cache-Control': 'private, no-store',
     'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`,
   });
-  return fs.createReadStream(disk).pipe(res);
+  return res.end(data);
 }
 
 export { saveFile, mayReadFile, serveFile };
