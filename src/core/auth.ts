@@ -20,10 +20,11 @@ const sha = t => crypto.createHash('sha256').update(t).digest('hex');
 const TTL = 12 * 3600e3;
 const tries = new Map();
 
-function startSession(userId) {
+/** via: 'code' for OTP, MPIN and fingerprint sign-ins, which do not depend on the one-time password. */
+function startSession(userId, via = 'password') {
   const token = crypto.randomBytes(32).toString('base64url');
   run('DELETE FROM sessions WHERE expires<?', Date.now());
-  run('INSERT INTO sessions VALUES(?,?,?)', sha(token), userId, Date.now() + TTL);
+  run('INSERT INTO sessions(token,user_id,expires,via) VALUES(?,?,?,?)', sha(token), userId, Date.now() + TTL, via);
   run("UPDATE users SET last_login=datetime('now','localtime') WHERE id=?", userId);
   return token;
 }
@@ -44,7 +45,7 @@ function login(username, password, ip) {
 
 function userFrom(token) {
   if (!token) return null;
-  const u = get(`SELECT u.*, c.must_change, s.batch_id FROM sessions x JOIN users u ON u.id=x.user_id JOIN credentials c ON c.user_id=u.id
+  const u = get(`SELECT u.*, c.must_change AND coalesce(x.via,'password')='password' must_change, s.batch_id FROM sessions x JOIN users u ON u.id=x.user_id JOIN credentials c ON c.user_id=u.id
     LEFT JOIN students s ON s.id=u.student_id WHERE x.token=? AND x.expires>? AND u.active=1`, sha(token), Date.now());
   if (!u) return null;
   u.perms = u.role === 'admin'
@@ -130,22 +131,29 @@ function ownCourse(u, courseId) {
 
 /* ---------- OTP sign-in, then MPIN ---------- */
 const OTP_TTL = 10 * 60e3, STEP_TTL = 10 * 60e3;
-const otpSends = new Map();
+const otpSends = new Map(), otpIps = new Map();
 const isMail = c => c.includes('@');
 // Phone numbers match on their last 10 digits, so "+91 98765 43210" and "9876543210" are the same
 const keyOf = c => { const s = String(c || '').trim(); return isMail(s) ? s.toLowerCase() : s.replace(/\D/g, '').slice(-10); };
 const otpHash = (key, code) => sha(key + ':' + code);
 
 function findByContact(key) {
-  return get(`SELECT u.id, coalesce(s.email,e.email,a.email) email, coalesce(s.phone,e.phone,a.phone) phone
+  // An administrator created by the setup script has no staff record, so an email username counts as their address
+  const email = "coalesce(s.email,e.email,a.email,CASE WHEN u.username LIKE '%@%' THEN u.username END)";
+  return get(`SELECT u.id, ${email} email, coalesce(s.phone,e.phone,a.phone) phone
     FROM users u LEFT JOIN students s ON s.id=u.student_id LEFT JOIN employees e ON e.id=u.employee_id LEFT JOIN applications a ON a.user_id=u.id
-    WHERE u.active=1 AND ${isMail(key) ? 'lower(coalesce(s.email,e.email,a.email))=?' : "substr(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),-10)=?"} LIMIT 1`, key) || null;
+    WHERE u.active=1 AND ${isMail(key) ? `lower(${email})=?` : "substr(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),-10)=?"} ORDER BY u.id LIMIT 1`, key) || null;
 }
 
 // Always answers the same way, so it cannot be used to find out which contacts have accounts
-function sendOtp(contact) {
+function sendOtp(contact, ip): { code?: string; channel?: string; recipient?: string } {
   const key = keyOf(contact);
   if (!key || (isMail(key) ? !/^\S+@\S+\.\S+$/.test(key) : key.length !== 10)) fail('Enter a valid email ID or 10-digit mobile number.');
+  // Each message can cost money, so one connection cannot request them without end. A campus shares one address, hence the high limit.
+  const w = otpIps.get(ip) || { n: 0, at: Date.now() };
+  if (Date.now() - w.at > 15 * 60e3) { w.n = 0; w.at = Date.now(); }
+  if (w.n >= 100) fail('Too many codes requested from this connection. Try again in 15 minutes.', 429);
+  w.n++; if (otpIps.size > 10000) otpIps.clear(); otpIps.set(ip, w);
   const t = otpSends.get(key) || { n: 0, at: Date.now() };
   if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now(); }
   if (t.n >= 5) fail('Too many codes requested. Try again in 15 minutes.', 429);
@@ -155,9 +163,8 @@ function sendOtp(contact) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   run('INSERT INTO otps VALUES(?,?,?,?,0) ON CONFLICT(contact) DO UPDATE SET user_id=excluded.user_id, hash=excluded.hash, expires=excluded.expires, fails=0',
     key, u.id, otpHash(key, code), Date.now() + OTP_TTL);
-  insert('outbox', { channel: isMail(key) ? 'Email' : 'SMS', recipient: isMail(key) ? u.email : u.phone, subject: 'Your sign-in code',
-    body: `Your sign-in code is ${code}. It expires in 10 minutes. Never share it with anyone.`, status: 'Queued' });
-  return { code }; // the route only passes this on to a local demo, never in production
+  // The route sends the code, and shows it on screen only in a local demo
+  return { code, channel: isMail(key) ? 'Email' : 'SMS', recipient: isMail(key) ? u.email : u.phone };
 }
 
 function verifyOtp(contact, code, reset) {
@@ -192,7 +199,7 @@ function setMpin(token, mpin) {
   if (s.purpose === 'verify' && val('SELECT 1 FROM mpins WHERE user_id=?', s.user_id)) fail('Use your MPIN to sign in.', 403);
   run('INSERT INTO mpins VALUES(?,?,0) ON CONFLICT(user_id) DO UPDATE SET hash=excluded.hash, fails=0', s.user_id, hash(String(mpin)));
   run('DELETE FROM auth_steps WHERE token=?', sha(token));
-  return startSession(s.user_id);
+  return startSession(s.user_id, 'code');
 }
 
 function loginMpin(token, mpin) {
@@ -206,7 +213,7 @@ function loginMpin(token, mpin) {
   }
   run('UPDATE mpins SET fails=0 WHERE user_id=?', s.user_id);
   run('DELETE FROM auth_steps WHERE token=?', sha(token));
-  return startSession(s.user_id);
+  return startSession(s.user_id, 'code');
 }
 
 export {

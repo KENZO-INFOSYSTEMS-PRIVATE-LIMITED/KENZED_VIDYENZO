@@ -15,7 +15,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && node dist/src/server.js",
     "init": "node dist/scripts/init.js",
-    "test": "npm run build && node dist/test/e2e.js",
+    "backup": "node dist/scripts/backup.js",
+    "test": "npm run build && node dist/test/e2e.js && node dist/test/hosting.js",
     "build:apps": "npm run build:shared && npm run build:api && npm run build:web",
     "build:shared": "npm --workspace @vidyenzo/shared run build",
     "build:api": "npm --workspace @vidyenzo/api run build",
@@ -33,6 +34,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^14.2.1"
+    "@simplewebauthn/server": "^14.2.1",
+    "nodemailer": "^11.4.1"
   }
 }

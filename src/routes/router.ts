@@ -1,4 +1,4 @@
-import { LOOPBACK, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
+import { LOCAL, TRUST_PROXY, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
 import { all, val, tx, setting } from '../core/db';
 import { ENTITIES } from '../domain/model';
 import * as A from '../core/auth';
@@ -9,6 +9,7 @@ import { visible, list, one, save, remove, importRows, options } from '../core/r
 import { saveFile, serveFile } from '../core/files';
 import { actions, READS, ASYNC } from '../domain/actions';
 import * as printDoc from '../services/print';
+import { canSend, sendCode } from '../services/integrations';
 import { apply } from './public';
 import { buildBoot } from './boot';
 
@@ -18,9 +19,11 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
   const M = req.method;
-  const ip = req.socket.remoteAddress;
+  // Only the last entry is added by our own proxy; anything before it can be made up by the visitor
+  const ip = (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
   const token = (/(?:^|;\s*)vz=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
 
+  if (p === '/healthz') return send(res, 200, { ok: !!val('SELECT 1') });
   if (!/^\/(api|files|print|verify)\//.test(p)) return serveStatic(res, p);
   if (p.startsWith('/verify/')) return send(res, 200, printDoc.verify(p.slice(8)), STATIC_MIME['.html']);
 
@@ -31,7 +34,7 @@ async function handle(req, res) {
     return send(res, 200, {
       institute: setting('institute_name'),
       open: setting('admissions_open') === '1',
-      demo: isDemo() && LOOPBACK,
+      demo: isDemo() && LOCAL,
       programs: all("SELECT id,code||' · '||name label FROM programs WHERE status='Active' ORDER BY name"),
     });
   }
@@ -41,9 +44,14 @@ async function handle(req, res) {
   }
   if (p === '/api/otp/send' && M === 'POST') {
     const b = await readJson(req);
-    const r = A.sendOtp(b.contact);
+    const demo = isDemo() && LOCAL, channel = String(b.contact || '').includes('@') ? 'Email' : 'SMS';
+    // Said before looking anyone up, so it does not reveal who has an account
+    if (!demo && !canSend(channel)) fail(`Codes by ${channel === 'Email' ? 'email' : 'SMS'} are not available yet. ${channel === 'SMS' && canSend('Email') ? 'Use your email ID' : 'Sign in with your password'} instead.`, 503);
+    const r = A.sendOtp(b.contact, ip);
+    // Not awaited: waiting would make known contacts answer more slowly than unknown ones
+    if (r.code && canSend(channel)) void sendCode(r);
     // Local demo only: show the code on screen so the flow can be tried without an email/SMS gateway
-    return send(res, 200, isDemo() && LOOPBACK && r.code ? { sent: 1, dev_code: r.code } : { sent: 1 });
+    return send(res, 200, demo && r.code ? { sent: 1, dev_code: r.code } : { sent: 1 });
   }
   if (p === '/api/otp/verify' && M === 'POST') {
     const b = await readJson(req);
@@ -70,7 +78,7 @@ async function handle(req, res) {
     return send(res, 200, { ok: 1 }, undefined, cookie(A.login(b.username, b.password, ip), 43200));
   }
   if (p === '/api/demo-login' && M === 'POST') {
-    if (!isDemo() || !LOOPBACK) fail('Not available.', 404);
+    if (!isDemo() || !LOCAL) fail('Not available.', 404);
     const b = await readJson(req);
     const id = val('SELECT min(id) FROM users WHERE role=? AND active=1', b.role) || fail('No demo login for this role.');
     return send(res, 200, { ok: 1 }, undefined, cookie(A.startSession(id), 43200));

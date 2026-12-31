@@ -73,7 +73,7 @@ tx(() => {
   // Credentials live apart from the users table so generic reads can never return them
   db.exec(`
   CREATE TABLE IF NOT EXISTS credentials(user_id INTEGER PRIMARY KEY REFERENCES users(id), hash TEXT, must_change INTEGER DEFAULT 0);
-  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), expires INTEGER);
+  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), expires INTEGER, via TEXT);
   CREATE TABLE IF NOT EXISTS otps(contact TEXT PRIMARY KEY, user_id INTEGER, hash TEXT, expires INTEGER, fails INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS mpins(user_id INTEGER PRIMARY KEY REFERENCES users(id), hash TEXT, fails INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS auth_steps(token TEXT PRIMARY KEY, user_id INTEGER, purpose TEXT, expires INTEGER);
@@ -84,6 +84,9 @@ tx(() => {
   CREATE TABLE IF NOT EXISTS election_voters(election_id INTEGER, student_id INTEGER, PRIMARY KEY(election_id,student_id)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS survey_respondents(survey_id INTEGER, user_id INTEGER, PRIMARY KEY(survey_id,user_id)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS survey_answers(id TEXT PRIMARY KEY, survey_id INTEGER, question_id INTEGER, user_id INTEGER, value TEXT) WITHOUT ROWID;`);
+  if (!all('PRAGMA table_info(sessions)').some(c => c.name === 'via')) db.exec('ALTER TABLE sessions ADD COLUMN via TEXT');
+  // Sign-in codes used to wait in this queue as readable text; they are now sent at once and never stored
+  run("DELETE FROM outbox WHERE subject='Your sign-in code' AND body LIKE 'Your sign-in code is %'");
   for (const [role, mods] of Object.entries(PERMS)) {
     for (const [m, l] of Object.entries(mods)) {
       run('INSERT OR IGNORE INTO role_perms VALUES(?,?,?)', role, m, l);

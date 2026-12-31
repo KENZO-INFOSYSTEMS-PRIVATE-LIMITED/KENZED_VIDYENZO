@@ -1,0 +1,34 @@
+# See DEPLOY.md. Only Caddy is reachable from outside; the app has no public port.
+services:
+  app:
+    build: .
+    image: vidyenzo
+    init: true
+    restart: unless-stopped
+    environment:
+      WEBAUTHN_ORIGIN: https://${DOMAIN:?Set DOMAIN in the .env file}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    volumes: [data:/data]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the .env file}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+  backup:
+    image: vidyenzo
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    depends_on: [app]
+    healthcheck: { disable: true }
+    volumes: [data:/data, ./backups:/backups]
+    command: sh -c "while true; do node dist/scripts/backup.js /backups 14; sleep 86400; done"
+volumes:
+  data:
+  caddy:

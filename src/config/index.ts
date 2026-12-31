@@ -9,7 +9,10 @@ const PORT = Number(process.env.PORT || 4600);
 const HOST = process.env.HOST || '127.0.0.1';
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
 const HTTPS = process.env.HTTPS === '1'; // set when a TLS proxy sits in front, so cookies are marked Secure
+const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // the proxy in front adds the visitor's real address
 const ALLOW_DEMO = process.env.ALLOW_DEMO === '1';
+// Behind a proxy the app listens on 127.0.0.1 yet is public, so the address alone does not make it private
+const LOCAL = LOOPBACK && !HTTPS && !TRUST_PROXY;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
@@ -39,7 +42,8 @@ const UPLOAD_TYPES = {
   zip: 'application/zip',
 };
 
-const SECURITY_HEADERS = {
+const SECURITY_HEADERS: Record<string, string> = {
+  ...(HTTPS ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'same-origin',
@@ -52,8 +56,9 @@ export {
   PUBLIC,
   PORT,
   HOST,
-  LOOPBACK,
+  LOCAL,
   HTTPS,
+  TRUST_PROXY,
   ALLOW_DEMO,
   MAX_UPLOAD_BYTES,
   MAX_JSON_BYTES,

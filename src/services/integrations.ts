@@ -1,5 +1,38 @@
-import { all, update, setting } from '../core/db';
-import { fail } from '../core/auth';
+import nodemailer from 'nodemailer';
+import { all, insert, update, setting } from '../core/db';
+import { fail } from '../core/errors';
+
+/* Email goes straight to a mail server when SMTP_URL is set. SMS, and email without SMTP_URL, go to the gateway address in Settings. */
+const SMTP_URL = process.env.SMTP_URL || '';
+const mailer = SMTP_URL ? nodemailer.createTransport({ url: SMTP_URL, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 } as any) : null;
+const canSend = (channel: string) => (channel === 'Email' && !!mailer) || !!setting('gateway_url');
+
+async function deliver(m) {
+  if (m.channel === 'Email' && mailer) {
+    await mailer.sendMail({ from: { name: setting('institute_name'), address: process.env.MAIL_FROM || setting('institute_email') }, to: m.recipient, subject: m.subject, text: m.body });
+    return;
+  }
+  const r = await fetch(setting('gateway_url'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + setting('gateway_token') },
+    body: JSON.stringify({ channel: m.channel, to: m.recipient, subject: m.subject, body: m.body }),
+    signal: AbortSignal.timeout(8000),
+    redirect: 'error',
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+
+/** Sends a sign-in code now. The queue records that one was sent, never the code: staff who can read the queue could otherwise sign in as anyone. */
+async function sendCode({ code, channel, recipient }: any) {
+  const row = { channel, recipient, subject: 'Your sign-in code', body: '(The code is not kept.)' };
+  try {
+    await deliver({ ...row, body: `Your sign-in code is ${code}. It expires in 10 minutes. Never share it with anyone.` });
+    insert('outbox', { ...row, status: 'Sent' });
+  } catch (e) {
+    console.error('A sign-in code could not be sent: ' + e.message);
+    try { insert('outbox', { ...row, status: 'Failed', error: String(e.message).slice(0, 200) }); } catch { /* the server is stopping */ }
+  }
+}
 
 async function kohaFetch(q) {
   const base = setting('koha_url').replace(/\/+$/, '');
@@ -23,20 +56,13 @@ async function kohaFetch(q) {
 }
 
 async function flushOutbox() {
-  const url = setting('gateway_url');
-  if (!url) fail('No email/SMS gateway is connected. Add one under Institute Setup → Settings.');
+  if (!canSend('Email')) fail('No email/SMS gateway is connected. Add one under Institute Setup → Settings.');
   let ok = 0;
   let bad = 0;
-  for (const m of all("SELECT * FROM outbox WHERE status='Queued' ORDER BY id LIMIT 50")) {
+  // Without a gateway only email can go, so SMS stays queued and must not hold up the emails behind it
+  for (const m of all(`SELECT * FROM outbox WHERE status='Queued' ${setting('gateway_url') ? '' : "AND channel='Email'"} ORDER BY id LIMIT 50`)) {
     try {
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + setting('gateway_token') },
-        body: JSON.stringify({ channel: m.channel, to: m.recipient, subject: m.subject, body: m.body }),
-        signal: AbortSignal.timeout(8000),
-        redirect: 'error',
-      });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      await deliver(m);
       update('outbox', m.id, { status: 'Sent' });
       ok++;
     } catch (e) {
@@ -47,4 +73,4 @@ async function flushOutbox() {
   return { message: `${ok} sent, ${bad} failed.` };
 }
 
-export { kohaFetch, flushOutbox };
+export { kohaFetch, flushOutbox, canSend, sendCode };
