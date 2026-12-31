@@ -37,7 +37,7 @@ const posts: any[] = [];
 const gateway = http.createServer((q, r) => { let t = ''; q.on('data', d => t += d); q.on('end', () => { posts.push(JSON.parse(t)); r.end('{}'); }); });
 
 function start(env: any): Promise<{ up: boolean; log: string }> {
-  srv = spawn(process.execPath, [APP], { env: { ...process.env, ADMIN_EMAIL: '', INSTITUTE_NAME: '', RAILWAY_ENVIRONMENT_NAME: '', SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', DATABASE_URL: DB, PORT: new URL(base).port, ...env } });
+  srv = spawn(process.execPath, [APP], { env: { ...process.env, ADMIN_EMAIL: '', INSTITUTE_NAME: '', RAILWAY_ENVIRONMENT_NAME: '', RENDER: '', TZ: '', SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', DATABASE_URL: DB, PORT: new URL(base).port, ...env } });
   let log = '';
   return new Promise(r => {
     const on = (d: any) => { log += d; if (/is running/.test(log)) r({ up: true, log }); };
@@ -67,6 +67,11 @@ async function main() {
   r = await start(rail); ok(r.up && !/one-time/.test(r.log) && (await req('/api/boot', 'GET', undefined, { cookie: ra.cookie })).s === 200, 'a redeploy keeps the data', r.log); await stop();
   r = await start({ ...rail, DATABASE_URL: ` "${await newDb()}" `, ADMIN_EMAIL: ' "x@y.example" ', INSTITUTE_NAME: '"Quoted"' }); ok(r.up && /as x@y\.example /.test(r.log), 'pasted quotes are ignored', r.log); await stop();
   r = await start({ ...rail, DATABASE_URL: 'postgresql://a:b@127.0.0.1:9/x' }); ok(!r.up && /ECONNREFUSED/.test(r.log), 'a wrong database address stops the start with a reason', r.log);
+  // Render: nothing but the database address
+  r = await start({ RENDER: 'true', NODE_ENV: 'production', HOST: '', DATABASE_URL: await newDb() });
+  ok(r.up && /0\.0\.0\.0/.test(r.log) && /one-time password/.test(r.log) && !/demo/.test(r.log), 'Render needs only the database address', r.log);
+  ok(/Secure/.test((await req('/api/login', 'POST', { username: 'admin', password: (/password: (\S+)/.exec(r.log) || [])[1] })).set), 'and sign-in cookies are secure there'); await stop();
+  r = await start({ RENDER: 'true', HOST: '', DATABASE_URL: 'x' }); ok(!r.up && /DATABASE_URL/.test(r.log), 'a missing database address is named in the log', r.log);
   const init = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'init.js'), 'admin@college.example', 'Test College'], { env: { ...process.env, DATABASE_URL: DB }, encoding: 'utf8' });
   const temp = (/one-time password: (\S+)/.exec(init.stdout) || [])[1]; ok(temp, 'the institute is created', init.stderr);
 

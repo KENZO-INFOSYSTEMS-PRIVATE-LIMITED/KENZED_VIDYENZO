@@ -4,7 +4,10 @@ import { parseEnv } from 'node:util';
 
 // Compiled file is dist/src/config/index.js, so the project root is three levels up.
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const RAILWAY = !!process.env.RAILWAY_ENVIRONMENT_NAME; // set by Railway itself
+// Set by the hosts themselves. Both put an HTTPS proxy in front and need the app to listen on every address.
+const RAILWAY = !!process.env.RAILWAY_ENVIRONMENT_NAME, RENDER = !!process.env.RENDER;
+const HOSTED = RAILWAY || RENDER;
+if (HOSTED) process.env.TZ ||= 'Asia/Kolkata'; // their clocks run on UTC, which would date early-morning records a day back
 
 /** The PostgreSQL address: from the environment, or on a developer's computer from a .env file (never committed). */
 function databaseUrl(): string {
@@ -17,10 +20,10 @@ const DATABASE_IS_LOCAL = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(DATABASE_
 const PUBLIC = path.join(ROOT, 'public');
 
 const PORT = Number(process.env.PORT || 4600);
-const HOST = process.env.HOST || (RAILWAY ? '0.0.0.0' : '127.0.0.1');
+const HOST = process.env.HOST || (HOSTED ? '0.0.0.0' : '127.0.0.1');
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-const HTTPS = process.env.HTTPS ? process.env.HTTPS === '1' : RAILWAY; // set when a TLS proxy sits in front, so cookies are marked Secure
-const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // the proxy in front adds the visitor's real address
+const HTTPS = process.env.HTTPS ? process.env.HTTPS === '1' : HOSTED; // set when a TLS proxy sits in front, so cookies are marked Secure
+const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : RENDER; // the proxy in front adds the visitor's real address
 const ALLOW_DEMO = process.env.ALLOW_DEMO === '1';
 // Behind a proxy the app listens on 127.0.0.1 yet is public, so the address alone does not make it private
 const LOCAL = LOOPBACK && !HTTPS && !TRUST_PROXY;

@@ -76,7 +76,7 @@ This runs the same server and pages as options A and B. Render alone is enough: 
    - Build command: `npm ci --include=dev && npm run build`
    - Start command: `node dist/src/server.js`
    - Health check path: `/healthz`
-2. Environment variables: `DATABASE_URL`, `HOST`=`0.0.0.0`, `HTTPS`=`1`, `TRUST_PROXY`=`1`, `TZ`=`Asia/Kolkata`, `NODE_VERSION`=`26.13.1`. For an empty database also `ADMIN_EMAIL` and `INSTITUTE_NAME`. Do not set `PORT`. No disk is needed.
+2. Environment variable: `DATABASE_URL`. The app recognises Render and sets the rest itself. For an empty database you can add `ADMIN_EMAIL` and `INSTITUTE_NAME`. Do not set `HOST` or `PORT`. No disk is needed.
 3. Deploy. If the database was empty, the log shows the administrator's one-time password. Sign in and change it straight away.
 4. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Render's free services cannot use the email ports.
 5. For Vercel: Root Directory `apps/web`, preset Next.js, and the variable `API_URL` set to the Render address. Redeploy after changing it.

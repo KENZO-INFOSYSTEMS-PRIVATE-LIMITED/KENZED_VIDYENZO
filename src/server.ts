@@ -38,7 +38,7 @@ const server = http.createServer((req, res) =>
 );
 
 server.listen(PORT, HOST, () => {
-  console.log(`Vidyenzo is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`Vidyenzo is running at http://${HOST}:${PORT}`);
 });
 
 // Finish open requests and close the database cleanly when the service is stopped or updated
