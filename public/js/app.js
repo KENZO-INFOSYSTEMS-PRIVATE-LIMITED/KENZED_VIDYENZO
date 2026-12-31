@@ -243,6 +243,7 @@ function askCode(sent, reset = false) {
     try {
       const r = await api('otp/verify', { method: 'POST', body: { contact: otpWho.contact, code: $('#ovc').value, reset } });
       otpWho.token = r.token; otpWho.fingerprint = !!r.fingerprint;
+      if (isDesktop()) return r.totp ? askAuthCode() : setupAuthenticator();
       r.mpin ? askMpin() : createMpin();
     } catch (x) { setErr(x.message); }
   };
@@ -287,6 +288,44 @@ function createMpin(first) {
     await api('mpin/set', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
     await afterMpin();
   });
+}
+
+/* ---------- Laptop sign-in: Google Authenticator code (phones keep MPIN and fingerprint) ---------- */
+const isDesktop = () => matchMedia('(min-width: 900px) and (pointer: fine)').matches;
+
+function authCodeForm(btnText) {
+  return html`<form id="ac" class="otp-form"><input id="acv" class="otp-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required><p class="otp-err" hidden></p><button class="otp-btn" type="submit">${btnText}</button></form>`;
+}
+
+function askAuthCode() {
+  authShell(html`<h2>Enter authenticator code</h2><p class="otp-sub">Open Google Authenticator and enter the 6 digit code for Vidyenzo.</p>
+    ${authCodeForm('Sign in')}
+    <p class="otp-links"><button class="linkish" id="acresend" type="button">Resend email code</button> · <button class="linkish" id="acchange" type="button">Change</button></p>`);
+  wireAuthCode(async code => { await api('totp/login', { method: 'POST', body: { token: otpWho.token, code } }); });
+  $('#acresend').onclick = async () => { try { askCode(await sendCode()); } catch (x) { setErr(x.message); } };
+  $('#acchange').onclick = () => askContact();
+}
+
+async function setupAuthenticator() {
+  let s;
+  try { s = await api('totp/setup', { method: 'POST', body: { token: otpWho.token } }); }
+  catch (x) { authShell(html`<h2>Could not start setup</h2><p class="otp-err">${x.message}</p><p class="otp-links"><button class="linkish" id="acchange" type="button">Start again</button></p>`); $('#acchange').onclick = () => askContact(); return; }
+  authShell(html`<h2>Set up Google Authenticator</h2><p class="otp-sub">Open Google Authenticator (or Microsoft Authenticator, FreeOTP), tap + and scan this code.</p>
+    <div class="qr-box"><img src="${s.qr}" alt="QR code for your authenticator app" width="220" height="220"></div>
+    <details class="otp-manual"><summary>Unable to scan?</summary><p class="otp-sub">Enter this key in the app: <b class="mono">${s.secret}</b></p></details>
+    ${authCodeForm('Verify and sign in')}
+    <p class="otp-links"><button class="linkish" id="acresend" type="button">Resend email code</button> · <button class="linkish" id="acchange" type="button">Change</button></p>`);
+  wireAuthCode(async code => { await api('totp/confirm', { method: 'POST', body: { token: otpWho.token, code } }); });
+  $('#acresend').onclick = async () => { try { askCode(await sendCode()); } catch (x) { setErr(x.message); } };
+  $('#acchange').onclick = () => askContact();
+}
+
+function wireAuthCode(send) {
+  $('#ac').onsubmit = async e => {
+    e.preventDefault(); setErr('');
+    try { await send($('#acv').value.trim()); location.hash = ''; await start(); }
+    catch (x) { setErr(x.message); }
+  };
 }
 
 /* ---------- Fingerprint (passkey) sign-in ---------- */
