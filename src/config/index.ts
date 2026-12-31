@@ -2,13 +2,17 @@ import path from 'node:path';
 
 // Compiled file is dist/src/config/index.js, so the project root is three levels up.
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const DATA = process.env.VIDYENZO_DATA || path.join(ROOT, 'data');
+// Railway sets these itself: the first always, the second when a volume (permanent disk) is attached
+const RAILWAY = !!process.env.RAILWAY_ENVIRONMENT_NAME;
+const VOLUME = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+const DATA = process.env.VIDYENZO_DATA || VOLUME || path.join(ROOT, 'data');
+const DATA_IS_TEMPORARY = RAILWAY && !VOLUME;
 const PUBLIC = path.join(ROOT, 'public');
 
 const PORT = Number(process.env.PORT || 4600);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (RAILWAY ? '0.0.0.0' : '127.0.0.1');
 const LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-const HTTPS = process.env.HTTPS === '1'; // set when a TLS proxy sits in front, so cookies are marked Secure
+const HTTPS = process.env.HTTPS ? process.env.HTTPS === '1' : RAILWAY; // set when a TLS proxy sits in front, so cookies are marked Secure
 const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // the proxy in front adds the visitor's real address
 const ALLOW_DEMO = process.env.ALLOW_DEMO === '1';
 // Behind a proxy the app listens on 127.0.0.1 yet is public, so the address alone does not make it private
@@ -52,7 +56,9 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 export {
   ROOT,
+  RAILWAY,
   DATA,
+  DATA_IS_TEMPORARY,
   PUBLIC,
   PORT,
   HOST,

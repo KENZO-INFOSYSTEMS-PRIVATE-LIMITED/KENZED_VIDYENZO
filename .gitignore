@@ -7,6 +7,9 @@ dist/
 out/
 *.tsbuildinfo
 
+# Copied from public/ at build time
+apps/web/public/
+
 # Runtime data & uploads
 data/
 *.db

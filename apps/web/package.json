@@ -3,8 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "pages": "node scripts/copy-pages.js",
+    "predev": "npm run pages",
     "dev": "next dev -p 3000",
-    "prebuild": "tsc -p ../../packages/shared/tsconfig.json",
+    "prebuild": "tsc -p ../../packages/shared/tsconfig.json && npm run pages",
     "build": "next build",
     "start": "next start -p 3000"
   },

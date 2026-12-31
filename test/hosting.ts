@@ -36,7 +36,7 @@ const posts: any[] = [];
 const gateway = http.createServer((q, r) => { let t = ''; q.on('data', d => t += d); q.on('end', () => { posts.push(JSON.parse(t)); r.end('{}'); }); });
 
 function start(env: any): Promise<{ up: boolean; log: string }> {
-  srv = spawn(process.execPath, [APP], { env: { ...process.env, SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', VIDYENZO_DATA: DATA, PORT: new URL(base).port, ...env } });
+  srv = spawn(process.execPath, [APP], { env: { ...process.env, ADMIN_EMAIL: '', INSTITUTE_NAME: '', RAILWAY_ENVIRONMENT_NAME: '', RAILWAY_VOLUME_MOUNT_PATH: '', SMTP_URL: '', MAIL_FROM: '', WEBAUTHN_RP_ID: '', WEBAUTHN_ORIGIN: '', HTTPS: '', TRUST_PROXY: '', ALLOW_DEMO: '', HOST: '127.0.0.1', VIDYENZO_DATA: DATA, PORT: new URL(base).port, ...env } });
   let log = '';
   return new Promise(r => {
     const on = (d: any) => { log += d; if (/is running/.test(log)) r({ up: true, log }); };
@@ -58,8 +58,13 @@ async function main() {
   const mailPort = await listen(smtp), gwPort = await listen(gateway);
   const live = { HTTPS: '1', TRUST_PROXY: '1', WEBAUTHN_ORIGIN: ORIGIN }, mail = { SMTP_URL: `smtp://127.0.0.1:${mailPort}`, MAIL_FROM: 'no-reply@college.example' };
 
-  let r = await start(live);
-  ok(!r.up && /init\.js/.test(r.log), 'an empty database is not filled with demo logins online', r.log);
+  // Railway: no settings at all, only what Railway itself provides
+  const rail = { RAILWAY_ENVIRONMENT_NAME: 'production', RAILWAY_VOLUME_MOUNT_PATH: path.join(tmp, 'volume'), VIDYENZO_DATA: '', HOST: '' };
+  let r = await start(rail); const first = (/Sign in as admin with the one-time password: (\S+)/.exec(r.log) || [])[1];
+  ok(r.up && first && !/WARNING/.test(r.log) && (await req('/api/public/info')).d.demo === false, 'an empty database online becomes a real institute, not a demo', r.log);
+  const ra = await req('/api/login', 'POST', { username: 'admin', password: first }); ok(ra.s === 200 && /Secure/.test(ra.set), 'the first administrator signs in on Railway', ra.d); await stop();
+  r = await start(rail); ok(r.up && !/one-time/.test(r.log) && (await req('/api/boot', 'GET', undefined, { cookie: ra.cookie })).s === 200, 'a redeploy keeps the data on the volume', r.log); await stop();
+  r = await start({ ...rail, RAILWAY_VOLUME_MOUNT_PATH: '', VIDYENZO_DATA: path.join(tmp, 'novol'), ADMIN_EMAIL: ' "x@y.example" ', INSTITUTE_NAME: '"Quoted"' }); ok(r.up && /no volume/.test(r.log) && /as x@y\.example /.test(r.log), 'a missing volume is warned about and pasted quotes are ignored', r.log); await stop();
   const init = spawnSync(process.execPath, [path.join(DIST, 'scripts', 'init.js'), 'admin@college.example', 'Test College'], { env: { ...process.env, VIDYENZO_DATA: DATA }, encoding: 'utf8' });
   const temp = (/one-time password: (\S+)/.exec(init.stdout) || [])[1]; ok(temp, 'the institute is created', init.stderr);
 

@@ -1,1 +1,0 @@
-const b = document.getElementById('print'); if (b) b.onclick = () => window.print();

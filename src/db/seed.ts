@@ -12,6 +12,15 @@ function base() {
   for (const [name, kind, tally_group] of [['Cash', 'Asset', 'Cash-in-Hand'], ['Bank', 'Asset', 'Bank Accounts'], ['Fees receivable', 'Asset', 'Sundry Debtors'], ['Salaries payable', 'Liability', 'Current Liabilities'], ['Fee income', 'Income', 'Direct Incomes'], ['Alumni contributions', 'Income', 'Indirect Incomes'], ['Salaries', 'Expense', 'Indirect Expenses'], ['Scholarships', 'Expense', 'Indirect Expenses']]) insert('ledgers', { name, kind, tally_group });
 }
 
+/** Fills an empty database for a real institute and returns its administrator with a one-time password. */
+function createInstitute(email: string, name: string): { username: string; password: string } {
+  return tx(() => {
+    base();
+    setSetting('institute_name', name);
+    return createUser({ username: email, name: 'Administrator', role: 'admin' });
+  });
+}
+
 function seed() {
   let x = 20261; const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647, int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = a => a[Math.floor(rnd() * a.length)];
   const T = today(), D = n => addDays(T, n), Y = Number(T.slice(0, 4)), sys = { id: null, role: 'admin', kind: 'employee', perms: new Proxy({}, { get: () => 2 }) };
@@ -136,4 +145,4 @@ function seed() {
   });
   return DEMO_PASSWORD;
 }
-export { base, seed, DEMO_PASSWORD };
+export { createInstitute, base, seed, DEMO_PASSWORD };

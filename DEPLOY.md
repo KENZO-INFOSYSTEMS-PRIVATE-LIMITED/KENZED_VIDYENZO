@@ -1,6 +1,6 @@
 # Putting Vidyenzo online
 
-This puts the server and portal in `src/` and `public/` on one machine: password, OTP, MPIN and fingerprint sign-in, the database and all uploads. The separate `apps/` folder is not used.
+This puts the server and portal in `src/` and `public/` on one machine: password, OTP, MPIN and fingerprint sign-in, the database and all uploads. `apps/web` and `apps/api` hold only the settings for Vercel and Railway, plus an older version of the app that is no longer deployed.
 
 You need:
 
@@ -66,18 +66,21 @@ Caddy fetches and renews the HTTPS certificate. A backup is made when the servic
    30 1 * * * VIDYENZO_DATA=/var/lib/vidyenzo node /opt/vidyenzo/dist/scripts/backup.js /var/backups/vidyenzo 14
    ```
 
-## The apps/api backend on Railway
+## Option C: Railway, with or without Vercel
 
-This is the older backend used by `apps/web`. It has password sign-in only, without OTP, MPIN or fingerprint.
+This runs the same server and pages as options A and B. Railway alone is enough: its address shows the whole portal. Vercel can sit in front and shows the same pages.
 
-1. In the service settings, leave Root Directory empty and use:
+1. In the Railway service settings, leave Root Directory empty and use:
    - Build command: `npm run build --workspace=@vidyenzo/api`
    - Start command: `npm run start --workspace=@vidyenzo/api`
 2. Attach a volume to the service with the mount path `/data`. Without it, every record is lost at each deploy.
 3. Add the variable `TZ` = `Asia/Kolkata`. You can also set `ADMIN_EMAIL` and `INSTITUTE_NAME` before the first start; without them the administrator signs in as `admin` and you set the name later under Institute Setup, Settings. Do not set `HOST` or `PORT`.
 4. Deploy. The first start prints the administrator's username and one-time password in the deploy log. Sign in and change it straight away.
-5. Generate a public domain under Networking. `/api/public/info` should show your institute's name.
-6. In Vercel, set `API_URL` to that address (with `https://`, no `/` at the end) and redeploy.
+5. Generate a public domain under Networking and open it.
+6. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Check that your Railway plan allows outgoing SMTP; if not, use a gateway address in Settings.
+7. For Vercel: Root Directory `apps/web`, preset Next.js, and the variable `API_URL` set to the Railway address, with `https://`. Redeploy after changing it.
+
+Give people one address only. Fingerprint sign-in is tied to the address where it was set up.
 
 Keep one replica: the database is a file on the volume. Turn on volume backups in Railway.
 

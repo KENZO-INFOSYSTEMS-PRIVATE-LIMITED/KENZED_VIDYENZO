@@ -1,4 +1,4 @@
-import { LOCAL, TRUST_PROXY, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
+import { LOCAL, RAILWAY, TRUST_PROXY, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
 import { all, val, tx, setting } from '../core/db';
 import { ENTITIES } from '../domain/model';
 import * as A from '../core/auth';
@@ -19,8 +19,8 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
   const M = req.method;
-  // Only the last entry is added by our own proxy; anything before it can be made up by the visitor
-  const ip = (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
+  // Railway's proxy puts the visitor's address in X-Real-IP. Elsewhere, only the last X-Forwarded-For entry is added by our own proxy; anything before it can be made up.
+  const ip = (RAILWAY && String(req.headers['x-real-ip'] || '')) || (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
   const token = (/(?:^|;\s*)vz=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
 
   if (p === '/healthz') return send(res, 200, { ok: !!val('SELECT 1') });
