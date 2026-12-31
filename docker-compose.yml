@@ -1,7 +1,7 @@
 # See DEPLOY.md. Only Caddy is reachable from outside; the app has no public port.
 services:
   app:
-    build: .
+    build: { context: ., dockerfile: deploy/Dockerfile }
     image: vidyenzo
     init: true
     restart: unless-stopped

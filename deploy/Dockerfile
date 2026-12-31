@@ -1,3 +1,4 @@
+# Kept out of the main folder because Railway would use it for every service, including apps/api.
 # The Vidyenzo server and portal (src/ and public/). The separate apps/ folder is not included.
 FROM node:24-slim AS build
 WORKDIR /app

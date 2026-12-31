@@ -3,7 +3,6 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { DatabaseService } from '../database/database.service';
 import { SeedService } from '../database/seed.service';
-import { AuthService } from '../modules/auth/auth.service';
 
 async function run(): Promise<void> {
   const [, , email, name] = process.argv;
@@ -20,13 +19,7 @@ async function run(): Promise<void> {
     process.exit(1);
   }
 
-  const seed = app.get(SeedService);
-  const auth = app.get(AuthService);
-  const u = db.tx(() => {
-    seed.base();
-    db.setSetting('institute_name', name);
-    return auth.createUser({ username: email, name: 'Administrator', role: 'admin' });
-  });
+  const u = app.get(SeedService).createInstitute(email, name);
   await app.close();
   console.log(`Database ready.\nSign in as ${u.username} with the one-time password: ${u.password}\nYou will be asked to choose a new one.`);
 }

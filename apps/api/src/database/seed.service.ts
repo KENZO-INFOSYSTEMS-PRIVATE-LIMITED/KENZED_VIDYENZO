@@ -42,6 +42,15 @@ export class SeedService {
     }
   }
 
+  /** Fills an empty database for a real institute and returns its administrator with a one-time password. */
+  createInstitute(email: string, name: string): { username: string; password: string } {
+    return this.db.tx(() => {
+      this.base();
+      this.db.setSetting('institute_name', name);
+      return this.auth.createUser({ username: email, name: 'Administrator', role: 'admin' });
+    });
+  }
+
   seed(): string {
     const { db, auth } = this;
     const { hooks } = this.hooks;

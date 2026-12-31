@@ -4,7 +4,7 @@ import { LOOPBACK } from '../../config/app.config';
 import { DatabaseService } from '../../database/database.service';
 import { AuthGuard } from '../../common/auth.guard';
 import { fail } from '../../common/errors';
-import { cookieHeader, ensureJsonObject, extractToken } from '../../common/http-utils';
+import { clientIp, cookieHeader, ensureJsonObject, extractToken } from '../../common/http-utils';
 import type { VidyenzoRequest } from '../../common/request.types';
 import { AuthService } from './auth.service';
 
@@ -18,7 +18,7 @@ export class AuthController {
   @Post('login')
   login(@Req() req: VidyenzoRequest, @Res() res: Response): void {
     const b = ensureJsonObject(req);
-    const token = this.auth.login(b.username, b.password, req.socket.remoteAddress || '');
+    const token = this.auth.login(b.username, b.password, clientIp(req));
     res.setHeader('Set-Cookie', cookieHeader(token, 43200));
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ ok: 1 });

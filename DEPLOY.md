@@ -66,6 +66,21 @@ Caddy fetches and renews the HTTPS certificate. A backup is made when the servic
    30 1 * * * VIDYENZO_DATA=/var/lib/vidyenzo node /opt/vidyenzo/dist/scripts/backup.js /var/backups/vidyenzo 14
    ```
 
+## The apps/api backend on Railway
+
+This is the older backend used by `apps/web`. It has password sign-in only, without OTP, MPIN or fingerprint.
+
+1. In the service settings, leave Root Directory empty and use:
+   - Build command: `npm run build --workspace=@vidyenzo/api`
+   - Start command: `npm run start --workspace=@vidyenzo/api`
+2. Attach a volume to the service with the mount path `/data`. Without it, every record is lost at each deploy.
+3. Add these variables: `ADMIN_EMAIL` (the administrator's email), `INSTITUTE_NAME`, and `TZ` = `Asia/Kolkata`. Do not set `HOST` or `PORT`.
+4. Deploy. The first start prints a one-time administrator password in the deploy log. Sign in and change it straight away.
+5. Generate a public domain under Networking. `/api/public/info` should show your institute's name.
+6. In Vercel, set `API_URL` to that address (with `https://`, no `/` at the end) and redeploy.
+
+Keep one replica: the database is a file on the volume. Turn on volume backups in Railway.
+
 ## First sign-in and codes
 
 1. Open the address, choose **Sign in with password instead**, and use the administrator email and one-time password.

@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { HTTPS } from '../config/app.config';
+import { HTTPS, RAILWAY } from '../config/app.config';
 import { Fail, fail } from './errors';
 
 export const cookieHeader = (t: string, age: number): string =>
@@ -7,6 +7,10 @@ export const cookieHeader = (t: string, age: number): string =>
 
 export const extractToken = (req: Request): string | undefined =>
   (/(?:^|;\s*)vz=([^;]+)/.exec(req.headers.cookie || '') || [])[1];
+
+/** The visitor's address. Railway's proxy puts it in X-Real-IP; elsewhere that header could be made up. */
+export const clientIp = (req: Request): string =>
+  (RAILWAY && String(req.headers['x-real-ip'] || '')) || req.socket.remoteAddress || '';
 
 export const csvCell = (v: unknown): string => {
   let s = v ?? '';
