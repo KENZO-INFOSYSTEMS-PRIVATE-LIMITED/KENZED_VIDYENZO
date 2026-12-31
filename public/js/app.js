@@ -242,7 +242,7 @@ function askCode(sent, reset = false) {
     e.preventDefault(); setErr('');
     try {
       const r = await api('otp/verify', { method: 'POST', body: { contact: otpWho.contact, code: $('#ovc').value, reset } });
-      otpWho.token = r.token;
+      otpWho.token = r.token; otpWho.fingerprint = !!r.fingerprint;
       r.mpin ? askMpin() : createMpin();
     } catch (x) { setErr(x.message); }
   };
@@ -270,12 +270,13 @@ function pinScreen(title, sub, extra, onDone) {
 
 function askMpin() {
   pinScreen('Enter MPIN', 'Enter your MPIN to continue securely',
-    html`<p class="otp-links"><button class="linkish" id="fm" type="button">Forgot MPIN?</button></p><p class="otp-links"><button class="linkish" id="fo" type="button">Sign in with OTP instead</button></p>`,
+    html`${fingerprintReady() && otpWho.fingerprint && html`<p class="otp-links"><button class="otp-btn" id="fp" type="button">Use fingerprint</button></p>`}<p class="otp-links"><button class="linkish" id="fm" type="button">Forgot MPIN?</button></p><p class="otp-links"><button class="linkish" id="fo" type="button">Sign in with OTP instead</button></p>`,
     async pin => {
       await api('mpin/login', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
-      location.hash = ''; await start();
+      await afterMpin();
     });
   $('#fo').onclick = () => askContact();
+  if ($('#fp')) $('#fp').onclick = () => signInFingerprint().catch(x => setErr(x.name === 'NotAllowedError' ? 'Fingerprint was cancelled. Use MPIN instead.' : x.message));
   $('#fm').onclick = async () => { try { askCode(await sendCode(), true); } catch (x) { setErr(x.message); } };
 }
 
@@ -284,8 +285,64 @@ function createMpin(first) {
     if (!first) return createMpin(pin);
     if (pin !== first) { createMpin(); throw new Error('The MPINs do not match. Start again.'); }
     await api('mpin/set', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
-    location.hash = ''; await start();
+    await afterMpin();
   });
+}
+
+/* ---------- Fingerprint (passkey) sign-in ---------- */
+// Options from the server carry base64url strings; the browser API wants ArrayBuffers.
+const fromB64u = t => { const p = t.replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(p + '='.repeat((4 - p.length % 4) % 4)); return Uint8Array.from(bin, c => c.charCodeAt(0)).buffer; };
+const toB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fingerprintReady = () => !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials);
+const credList = list => (list || []).map(c => ({ type: 'public-key', id: fromB64u(c.id), transports: c.transports }));
+
+async function afterMpin() {
+  if (!otpWho.fingerprint && fingerprintReady()) return offerFingerprint();
+  location.hash = ''; await start();
+}
+
+function offerFingerprint() {
+  authShell(html`<h2>Use fingerprint next time?</h2><p class="otp-sub">Sign in on this phone with your fingerprint or face instead of MPIN. The fingerprint stays on this phone.</p>
+    <div class="otp-form"><button class="otp-btn" id="fpyes" type="button">Yes, set up</button><p class="otp-err" hidden></p></div>
+    <p class="otp-links"><button class="linkish" id="fpno" type="button">Not now</button></p>`);
+  const done = async () => { location.hash = ''; await start(); };
+  $('#fpno').onclick = done;
+  $('#fpyes').onclick = async () => {
+    setErr('');
+    try { await registerFingerprint(); await done(); }
+    catch (x) { if (x.name === 'NotAllowedError') return done(); setErr(x.message || 'Could not set up fingerprint on this phone.'); }
+  };
+}
+
+async function registerFingerprint() {
+  const o = await api('webauthn/register/options', { method: 'POST', body: {} });
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: fromB64u(o.challenge), rp: o.rp,
+    user: { id: fromB64u(o.user.id), name: o.user.name, displayName: o.user.displayName },
+    pubKeyCredParams: o.pubKeyCredParams, timeout: o.timeout, attestation: o.attestation,
+    excludeCredentials: credList(o.excludeCredentials), authenticatorSelection: o.authenticatorSelection,
+  } });
+  await api('webauthn/register/verify', { method: 'POST', body: { response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: { clientDataJSON: toB64u(cred.response.clientDataJSON), attestationObject: toB64u(cred.response.attestationObject),
+      transports: cred.response.getTransports ? cred.response.getTransports() : [] },
+  } } });
+}
+
+async function signInFingerprint() {
+  const o = await api('webauthn/login/options', { method: 'POST', body: { token: otpWho.token } });
+  const cred = await navigator.credentials.get({ publicKey: {
+    challenge: fromB64u(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: 'required',
+    allowCredentials: credList(o.allowCredentials),
+  } });
+  await api('webauthn/login/verify', { method: 'POST', body: { token: otpWho.token, response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: { clientDataJSON: toB64u(cred.response.clientDataJSON), authenticatorData: toB64u(cred.response.authenticatorData),
+      signature: toB64u(cred.response.signature), userHandle: cred.response.userHandle ? toB64u(cred.response.userHandle) : undefined },
+  } } });
+  location.hash = ''; await start();
 }
 
 async function signIn() { askContact(); }
