@@ -2,6 +2,7 @@ import { LOOPBACK, MAX_UPLOAD_BYTES, STATIC_MIME } from '../config';
 import { all, val, tx, setting } from '../core/db';
 import { ENTITIES } from '../domain/model';
 import * as A from '../core/auth';
+import * as PK from '../core/passkeys';
 import { fail } from '../core/errors';
 import { send, cookie, readBody, readJson, csvCell, serveStatic } from '../core/http';
 import { visible, list, one, save, remove, importRows, options } from '../core/repository';
@@ -38,6 +39,32 @@ async function handle(req, res) {
     const r = apply(await readJson(req), ip);
     return send(res, 200, { app_no: r.app_no }, undefined, cookie(r.token, 43200));
   }
+  if (p === '/api/otp/send' && M === 'POST') {
+    const b = await readJson(req);
+    const r = A.sendOtp(b.contact);
+    // Local demo only: show the code on screen so the flow can be tried without an email/SMS gateway
+    return send(res, 200, isDemo() && LOOPBACK && r.code ? { sent: 1, dev_code: r.code } : { sent: 1 });
+  }
+  if (p === '/api/otp/verify' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, A.verifyOtp(b.contact, b.code, !!b.reset));
+  }
+  if (p === '/api/mpin/set' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, { ok: 1 }, undefined, cookie(A.setMpin(b.token, b.mpin), 43200));
+  }
+  if (p === '/api/mpin/login' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, { ok: 1 }, undefined, cookie(A.loginMpin(b.token, b.mpin), 43200));
+  }
+  if (p === '/api/webauthn/login/options' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, await PK.loginOptions(b.token, PK.rpFrom(req.headers.origin)));
+  }
+  if (p === '/api/webauthn/login/verify' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, { ok: 1 }, undefined, cookie(await PK.loginVerify(b.token, b.response, PK.rpFrom(req.headers.origin)), 43200));
+  }
   if (p === '/api/login' && M === 'POST') {
     const b = await readJson(req);
     return send(res, 200, { ok: 1 }, undefined, cookie(A.login(b.username, b.password, ip), 43200));
@@ -67,6 +94,11 @@ async function handle(req, res) {
   }
   if (p === '/api/boot') return send(res, 200, buildBoot(u, isDemo()));
   if (u.must_change) fail('Set a new password first.', 403);
+  if (p === '/api/webauthn/register/options' && M === 'POST') return send(res, 200, await PK.registerOptions(u, PK.rpFrom(req.headers.origin)));
+  if (p === '/api/webauthn/register/verify' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, await PK.registerVerify(u, b.response, PK.rpFrom(req.headers.origin)));
+  }
 
   let m;
   if ((m = /^\/api\/action\/([\w.]+)$/.exec(p)) && M === 'POST') {

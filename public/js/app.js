@@ -209,7 +209,145 @@ async function route() {
 addEventListener('hashchange', route);
 
 /* ---------- Sign in, apply, password ---------- */
-async function signIn() {
+/* ---------- Sign in with OTP, then MPIN (or a new MPIN) ---------- */
+let otpWho = { contact: '', token: '' };
+const PAD = [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '<'];
+function authShell(inner) {
+  put($('#app'), html`<div class="otp-gate"><div class="otp-band"><p class="otp-title">Login for the best experience</p></div><section class="otp-card">${LOGO}${inner}</section></div>`);
+}
+const setErr = msg => { const p = $('#app .otp-err'); if (!p) return; p.hidden = !msg; p.textContent = msg || ''; };
+const sendCode = () => api('otp/send', { method: 'POST', body: { contact: otpWho.contact } });
+
+function askContact(mode = 'mail') {
+  const isMail = mode === 'mail';
+  authShell(html`<h2>Enter your ${isMail ? 'Email-ID' : 'Mobile No.'}</h2><p class="otp-sub">We will send you the 6 digit verification code</p>
+    <form id="oc" class="otp-form"><input id="ocv" class="otp-input" type="${isMail ? 'email' : 'tel'}" autocomplete="${isMail ? 'email' : 'tel'}" placeholder="${isMail ? 'Email' : 'Mobile number'}" required><p class="otp-err" hidden></p><button class="otp-btn" type="submit">Continue</button></form>
+    <p class="otp-links"><button class="linkish" id="ocswap" type="button">${isMail ? 'Use Mobile No.' : 'Use Email-ID'}</button></p>
+    <p class="otp-links"><button class="linkish" id="ocpw" type="button">Sign in with password instead</button></p>`);
+  $('#ocswap').onclick = () => askContact(isMail ? 'phone' : 'mail');
+  $('#ocpw').onclick = () => signInPassword();
+  $('#oc').onsubmit = async e => {
+    e.preventDefault(); otpWho.contact = $('#ocv').value.trim(); setErr('');
+    try { askCode(await sendCode()); } catch (x) { setErr(x.message); }
+  };
+}
+
+function askCode(sent, reset = false) {
+  authShell(html`<h2>Enter verification code</h2><p class="otp-sub">Sent to ${otpWho.contact}. Enter the 6 digit code.</p>
+    <form id="ov" class="otp-form"><input id="ovc" class="otp-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required><p class="otp-err" hidden></p>${sent.dev_code && html`<p class="otp-dev">Demo code: <b>${sent.dev_code}</b></p>`}<button class="otp-btn" type="submit">Verify</button></form>
+    <p class="otp-links"><button class="linkish" id="ovresend" type="button">Resend code</button> · <button class="linkish" id="ovchange" type="button">Change</button></p>`);
+  $('#ovchange').onclick = () => askContact();
+  $('#ovresend').onclick = async () => { try { askCode(await sendCode(), reset); setErr('Code sent again.'); } catch (x) { setErr(x.message); } };
+  $('#ov').onsubmit = async e => {
+    e.preventDefault(); setErr('');
+    try {
+      const r = await api('otp/verify', { method: 'POST', body: { contact: otpWho.contact, code: $('#ovc').value, reset } });
+      otpWho.token = r.token; otpWho.fingerprint = !!r.fingerprint;
+      r.mpin ? askMpin() : createMpin();
+    } catch (x) { setErr(x.message); }
+  };
+}
+
+// Shared 4-digit keypad. onDone gets the digits once four are entered.
+function pinScreen(title, sub, extra, onDone) {
+  let entry = '';
+  const paint = () => $$('#dots i').forEach((d, i) => d.classList.toggle('on', i < entry.length));
+  authShell(html`<h2>${title}</h2><p class="otp-sub">${sub}</p>
+    <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div><p class="otp-err" hidden></p>
+    <div class="keypad" id="pad">${PAD.map(k => k === '' ? html`<span></span>` : html`<button class="key" type="button" data-k="${k}" aria-label="${k === '<' ? 'Delete' : k}">${k === '<' ? '⌫' : k}</button>`)}</div>
+    ${extra}`);
+  $('#pad').onclick = async e => {
+    const b = e.target.closest('.key'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === '<') entry = entry.slice(0, -1); else if (entry.length < 4) entry += k;
+    paint();
+    if (entry.length === 4) {
+      const pin = entry; entry = ''; paint();
+      try { await onDone(pin); } catch (x) { setErr(x.message); }
+    }
+  };
+}
+
+function askMpin() {
+  pinScreen('Enter MPIN', 'Enter your MPIN to continue securely',
+    html`${fingerprintReady() && otpWho.fingerprint && html`<p class="otp-links"><button class="otp-btn" id="fp" type="button">Use fingerprint</button></p>`}<p class="otp-links"><button class="linkish" id="fm" type="button">Forgot MPIN?</button></p><p class="otp-links"><button class="linkish" id="fo" type="button">Sign in with OTP instead</button></p>`,
+    async pin => {
+      await api('mpin/login', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
+      await afterMpin();
+    });
+  $('#fo').onclick = () => askContact();
+  if ($('#fp')) $('#fp').onclick = () => signInFingerprint().catch(x => setErr(x.name === 'NotAllowedError' ? 'Fingerprint was cancelled. Use MPIN instead.' : x.message));
+  $('#fm').onclick = async () => { try { askCode(await sendCode(), true); } catch (x) { setErr(x.message); } };
+}
+
+function createMpin(first) {
+  pinScreen(first ? 'Confirm your MPIN' : 'Create your MPIN', first ? 'Enter the same MPIN again' : 'Choose a 4 digit MPIN for quick sign in', '', async pin => {
+    if (!first) return createMpin(pin);
+    if (pin !== first) { createMpin(); throw new Error('The MPINs do not match. Start again.'); }
+    await api('mpin/set', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
+    await afterMpin();
+  });
+}
+
+/* ---------- Fingerprint (passkey) sign-in ---------- */
+// Options from the server carry base64url strings; the browser API wants ArrayBuffers.
+const fromB64u = t => { const p = t.replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(p + '='.repeat((4 - p.length % 4) % 4)); return Uint8Array.from(bin, c => c.charCodeAt(0)).buffer; };
+const toB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fingerprintReady = () => !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials);
+const credList = list => (list || []).map(c => ({ type: 'public-key', id: fromB64u(c.id), transports: c.transports }));
+
+async function afterMpin() {
+  if (!otpWho.fingerprint && fingerprintReady()) return offerFingerprint();
+  location.hash = ''; await start();
+}
+
+function offerFingerprint() {
+  authShell(html`<h2>Use fingerprint next time?</h2><p class="otp-sub">Sign in on this phone with your fingerprint or face instead of MPIN. The fingerprint stays on this phone.</p>
+    <div class="otp-form"><button class="otp-btn" id="fpyes" type="button">Yes, set up</button><p class="otp-err" hidden></p></div>
+    <p class="otp-links"><button class="linkish" id="fpno" type="button">Not now</button></p>`);
+  const done = async () => { location.hash = ''; await start(); };
+  $('#fpno').onclick = done;
+  $('#fpyes').onclick = async () => {
+    setErr('');
+    try { await registerFingerprint(); await done(); }
+    catch (x) { if (x.name === 'NotAllowedError') return done(); setErr(x.message || 'Could not set up fingerprint on this phone.'); }
+  };
+}
+
+async function registerFingerprint() {
+  const o = await api('webauthn/register/options', { method: 'POST', body: {} });
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: fromB64u(o.challenge), rp: o.rp,
+    user: { id: fromB64u(o.user.id), name: o.user.name, displayName: o.user.displayName },
+    pubKeyCredParams: o.pubKeyCredParams, timeout: o.timeout, attestation: o.attestation,
+    excludeCredentials: credList(o.excludeCredentials), authenticatorSelection: o.authenticatorSelection,
+  } });
+  await api('webauthn/register/verify', { method: 'POST', body: { response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: { clientDataJSON: toB64u(cred.response.clientDataJSON), attestationObject: toB64u(cred.response.attestationObject),
+      transports: cred.response.getTransports ? cred.response.getTransports() : [] },
+  } } });
+}
+
+async function signInFingerprint() {
+  const o = await api('webauthn/login/options', { method: 'POST', body: { token: otpWho.token } });
+  const cred = await navigator.credentials.get({ publicKey: {
+    challenge: fromB64u(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: 'required',
+    allowCredentials: credList(o.allowCredentials),
+  } });
+  await api('webauthn/login/verify', { method: 'POST', body: { token: otpWho.token, response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: { clientDataJSON: toB64u(cred.response.clientDataJSON), authenticatorData: toB64u(cred.response.authenticatorData),
+      signature: toB64u(cred.response.signature), userHandle: cred.response.userHandle ? toB64u(cred.response.userHandle) : undefined },
+  } } });
+  location.hash = ''; await start();
+}
+
+async function signIn() { askContact(); }
+
+async function signInPassword() {
   const i = await api('public/info').catch(() => ({ programs: [] })); document.title = 'Sign in · Vidyenzo'; document.body.classList.remove('nav');
   const demo = { admin: 'Administrator', principal: 'Principal', registrar: 'Registrar', accounts: 'Accounts', faculty: 'Faculty', hr: 'HR', librarian: 'Librarian', warden: 'Warden', medical: 'Medical', placement: 'Placement', frontdesk: 'Front desk', student: 'Student', applicant: 'Applicant' };
   put($('#app'), html`<div class="gate"><section class="board">${LOGO}<h1>Vidyenzo</h1><p>One place to run ${i.institute || 'your institute'}, from the first enquiry to the alumni network.</p><small>Developed by Kenzo Infosystems Private Limited</small></section><section class="door"><form id="in"><h2>Sign in</h2><div class="field"><label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required></div><div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required></div><p class="err" role="alert" hidden></p><button class="primary">Sign in</button><p class="hint">Students use their roll number. Staff use their email. Forgotten passwords are reset by the administrator.</p></form>
@@ -217,6 +355,8 @@ async function signIn() {
   $('#in').onsubmit = async e => { e.preventDefault(); try { await api('login', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); await start(); } catch (x) { const p = $('.err'); p.hidden = false; p.textContent = x.message; } };
   $$('[data-d]').forEach(b => b.onclick = guard(async () => { await api('demo-login', { method: 'POST', body: { role: b.dataset.d } }); location.hash = ''; await start(); }));
   if ($('#apply')) $('#apply').onclick = () => applyForm(i);
+  $('#in').insertAdjacentHTML('afterend', '<p class="otp-links"><button class="linkish" id="pwotp" type="button">Sign in with OTP instead</button></p>');
+  $('#pwotp').onclick = () => askContact();
 }
 function applyForm(i) {
   const o = (l) => l.map(x => html`<option>${x}</option>`), fld = (n, l, t = 'text', r = 1) => html`<div class="field"><label for="a_${n}">${l}${r && html`<i> *</i>`}</label><input id="a_${n}" name="${n}" type="${t}" ${new Raw(r ? 'required' : '')} ${new Raw(t === 'number' ? 'min="0" max="100" step="any"' : t === 'password' ? 'minlength="10" autocomplete="new-password"' : '')}></div>`;
@@ -229,4 +369,24 @@ function changePassword(forced) {
   $('#cp', d).onsubmit = async e => { e.preventDefault(); const b = Object.fromEntries(new FormData(e.target)); try { if (b.password !== b.again) throw new Error('The new passwords do not match.'); await api('password', { method: 'POST', body: b }); d.close(); toast('Password changed.'); if (forced) await start(); } catch (x) { const p = $('.err', d); p.hidden = false; p.textContent = x.message; } };
 }
 async function start() { S = await api('boot'); optCache.clear(); shell(); if (S.user.mustChange) { put($('#main'), ''); return changePassword(true); } await route(); }
+
+/* "Install the app" banner. Android and desktop Chrome give us a real install prompt; iPhone can only be told how to add it. */
+let installEvent = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; showInstallBanner(); });
+addEventListener('appinstalled', () => { installEvent = null; hideInstallBanner(); });
+function hideInstallBanner() { const b = document.getElementById('install'); if (b) b.remove(); }
+function showInstallBanner() {
+  if (isStandalone() || localStorage.getItem('vz-install-dismissed') || document.getElementById('install')) return;
+  if (!installEvent && !isIphone()) return;
+  const b = document.createElement('div');
+  b.id = 'install'; b.className = 'install'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Install the app');
+  b.innerHTML = '<div><strong>Get the Vidyenzo app</strong><span>' + (installEvent ? 'Install it on your phone for quick sign in.' : 'Tap Share, then "Add to Home Screen".') + '</span></div>' +
+    '<div class="install-actions">' + (installEvent ? '<button type="button" class="primary" id="install-go">Install</button>' : '') + '<button type="button" id="install-no" aria-label="Close">Not now</button></div>';
+  document.body.appendChild(b);
+  document.getElementById('install-no').onclick = () => { localStorage.setItem('vz-install-dismissed', '1'); hideInstallBanner(); };
+  if (installEvent) document.getElementById('install-go').onclick = async () => { const e = installEvent; installEvent = null; e.prompt(); const choice = await e.userChoice; if (choice.outcome === 'accepted') hideInstallBanner(); else hideInstallBanner(); };
+}
+addEventListener('load', () => { if (isIphone()) showInstallBanner(); });
 addEventListener('DOMContentLoaded', async () => { try { await start(); } catch { S = null; await signIn(); } if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
