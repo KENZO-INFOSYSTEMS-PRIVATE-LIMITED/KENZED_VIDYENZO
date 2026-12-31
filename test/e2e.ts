@@ -155,7 +155,7 @@ async function totpTests() {
 /* Sign-in with a one-time code, then an MPIN */
 async function otpTests() {
   const c = new Client(), who = 'maya.gupta@student.example';
-  ok((await c.req('/api/otp/send', 'POST', { contact: 'nobody@nowhere.example' })).s === 200, 'an unknown contact gets the same reply');
+  no(await c.req('/api/otp/send', 'POST', { contact: 'nobody@nowhere.example' }), 'an unknown contact is refused with a clear message');
   no(await c.req('/api/otp/send', 'POST', { contact: 'not an email' }), 'a bad contact is refused');
   const sent = yes(await c.req('/api/otp/send', 'POST', { contact: who }), 'a code can be requested');
   no(await c.req('/api/otp/verify', 'POST', { contact: who, code: sent.dev_code === '000000' ? '111111' : '000000' }), 'a wrong code is refused');

@@ -151,7 +151,7 @@ function sendOtp(contact) {
   if (t.n >= 5) fail('Too many codes requested. Try again in 15 minutes.', 429);
   t.n++; if (otpSends.size > 10000) otpSends.clear(); otpSends.set(key, t);
   const u = findByContact(key);
-  if (!u) return {};
+  if (!u) fail(`We couldn't find an account associated with ${String(contact).trim()}.`, 404); // only people already in this institute's records can sign in
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   run('INSERT INTO otps VALUES(?,?,?,?,0) ON CONFLICT(contact) DO UPDATE SET user_id=excluded.user_id, hash=excluded.hash, expires=excluded.expires, fails=0',
     key, u.id, otpHash(key, code), Date.now() + OTP_TTL);
