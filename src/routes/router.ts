@@ -46,10 +46,9 @@ async function handle(req, res) {
   if (p === '/api/otp/send' && M === 'POST') {
     const b = await readJson(req);
     const demo = isDemo() && LOCAL, channel = String(b.contact || '').includes('@') ? 'Email' : 'SMS';
-    // Said before looking anyone up, so it does not reveal who has an account
     if (!demo && !canSend(channel)) fail(`Codes by ${channel === 'Email' ? 'email' : 'SMS'} are not available yet. ${channel === 'SMS' && canSend('Email') ? 'Use your email ID' : 'Sign in with your password'} instead.`, 503);
     const r = A.sendOtp(b.contact, ip);
-    // Not awaited: waiting would make known contacts answer more slowly than unknown ones
+    // Not awaited, so a slow mail server does not hold up the page
     if (r.code && canSend(channel)) void sendCode(r);
     // Local demo only: show the code on screen so the flow can be tried without an email/SMS gateway
     return send(res, 200, demo && r.code ? { sent: 1, dev_code: r.code } : { sent: 1 });

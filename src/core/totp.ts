@@ -77,7 +77,7 @@ function confirmTotp(token: string, code: string) {
   if (used === null) fail('That code is not correct. Check the code in your app.', 401);
   run('UPDATE totp SET confirmed=1, last_step=? WHERE user_id=?', used, s.user_id);
   run('DELETE FROM auth_steps WHERE token=?', crypto.createHash('sha256').update(token).digest('hex'));
-  return startSession(s.user_id);
+  return startSession(s.user_id, 'code');
 }
 
 /* Sign in with the app's code (after a confirmed setup). */
@@ -89,7 +89,7 @@ function loginTotp(token: string, code: string) {
   if (used === null) fail('That code is not correct. Check the code in your app.', 401);
   run('UPDATE totp SET last_step=? WHERE user_id=?', used, s.user_id);
   run('DELETE FROM auth_steps WHERE token=?', crypto.createHash('sha256').update(token).digest('hex'));
-  return startSession(s.user_id);
+  return startSession(s.user_id, 'code');
 }
 
 function totpState(userId: number): boolean {

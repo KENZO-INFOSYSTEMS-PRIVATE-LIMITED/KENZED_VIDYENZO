@@ -145,7 +145,6 @@ function findByContact(key) {
     WHERE u.active=1 AND ${isMail(key) ? `lower(${email})=?` : "substr(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),-10)=?"} ORDER BY u.id LIMIT 1`, key) || null;
 }
 
-// Always answers the same way, so it cannot be used to find out which contacts have accounts
 function sendOtp(contact, ip): { code?: string; channel?: string; recipient?: string } {
   const key = keyOf(contact);
   if (!key || (isMail(key) ? !/^\S+@\S+\.\S+$/.test(key) : key.length !== 10)) fail('Enter a valid email ID or 10-digit mobile number.');

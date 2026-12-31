@@ -78,7 +78,7 @@ This runs the same server and pages as options A and B. Railway alone is enough:
 4. Deploy. The first start prints the administrator's username and one-time password in the deploy log. Sign in and change it straight away.
 5. Generate a public domain under Networking and open it.
 6. For sign-in codes, add `SMTP_URL` and `MAIL_FROM` as in `deploy/env.example`. Check that your Railway plan allows outgoing SMTP; if not, use a gateway address in Settings.
-7. For Vercel: Root Directory `apps/web`, preset Next.js, and the variable `API_URL` set to the Railway address, with `https://`. Redeploy after changing it.
+7. For Vercel: Root Directory `apps/web`, preset Next.js. It uses the Railway address written in `apps/web/next.config.ts`; to use another server, set the variable `API_URL` and redeploy.
 
 Give people one address only. Fingerprint sign-in is tied to the address where it was set up.
 

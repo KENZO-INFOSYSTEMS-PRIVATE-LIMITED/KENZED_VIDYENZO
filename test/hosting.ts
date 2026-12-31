@@ -109,7 +109,7 @@ async function main() {
 
   // The administrator has no staff record but can still get a code
   await req('/api/otp/send', 'POST', { contact: 'admin@college.example' }); ok(await until(() => mails.find(x => /To: admin@college\.example/.test(x))), 'the administrator can get a code');
-  const n = mails.length; ok((await req('/api/otp/send', 'POST', { contact: 'nobody@college.example' })).s === 200, 'unknown contacts get the same reply'); await new Promise(z => setTimeout(z, 200)); ok(mails.length === n, 'and no email is sent');
+  const n = mails.length; ok((await req('/api/otp/send', 'POST', { contact: 'nobody@college.example' })).s === 404, 'unknown contacts are told so'); await new Promise(z => setTimeout(z, 200)); ok(mails.length === n, 'and no email is sent');
 
   // Waiting SMS notices do not hold up email
   { const d = new DatabaseSync(path.join(DATA, 'vidyenzo.db')); d.exec('PRAGMA busy_timeout=5000'); const q = d.prepare("INSERT INTO outbox(channel,recipient,subject,body,status) VALUES(?,?,'Notice','Hello','Queued')"); for (let i = 0; i < 50; i++) q.run('SMS', '9000000000'); q.run('Email', 'notice@college.example'); d.close(); }
