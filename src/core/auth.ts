@@ -176,7 +176,8 @@ function verifyOtp(contact, code, reset) {
   run('INSERT INTO auth_steps VALUES(?,?,?,?)', sha(token), r.user_id, reset ? 'reset' : 'verify', Date.now() + STEP_TTL);
   // "reset" means the user forgot their MPIN, so they set a new one instead of entering it
   const hasMpin = !reset && !!val('SELECT 1 FROM mpins WHERE user_id=?', r.user_id);
-  return { token, mpin: hasMpin };
+  const fingerprint = !reset && !!val('SELECT 1 FROM webauthn_credentials WHERE user_id=?', r.user_id);
+  return { token, mpin: hasMpin, fingerprint };
 }
 
 function step(token) {
@@ -213,6 +214,7 @@ export {
   fail,
   sendOtp,
   verifyOtp,
+  step,
   setMpin,
   loginMpin,
   login,

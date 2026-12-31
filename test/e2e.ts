@@ -1,5 +1,6 @@
 /* End-to-end checks against a real server on a throwaway database. Run: npm test */
 import { spawn } from 'node:child_process';
+import * as crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,84 @@ const D = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getFull
 const yes = (r: any, n: string) => { ok(r.s === 200, n, r.d); return r.d; };
 const no = (r: any, n: string, s?: any) => ok(s ? r.s === s : r.s >= 400 && r.s < 500, n + ' should be refused', r);
 const rawGet = (p: string): Promise<any> => new Promise(done => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => done({ s: r.statusCode, t })); }));
+
+/* A software stand-in for a phone's fingerprint: builds the same responses a browser would send */
+function cbor(v: any): Buffer {
+  const head = (major: number, n: number) => {
+    if (n < 24) return Buffer.from([major << 5 | n]);
+    if (n < 0x100) return Buffer.from([major << 5 | 24, n]);
+    if (n < 0x10000) return Buffer.from([major << 5 | 25, n >> 8, n & 255]);
+    const b = Buffer.alloc(5); b[0] = major << 5 | 26; b.writeUInt32BE(n, 1); return b;
+  };
+  if (typeof v === 'number') return v >= 0 ? head(0, v) : head(1, -1 - v);
+  if (typeof v === 'string') { const b = Buffer.from(v, 'utf8'); return Buffer.concat([head(3, b.length), b]); }
+  if (v instanceof Uint8Array) return Buffer.concat([head(2, v.length), Buffer.from(v)]);
+  if (Array.isArray(v)) return Buffer.concat([head(4, v.length), ...v.map(cbor)]);
+  const entries = v instanceof Map ? [...v] : Object.entries(v);
+  return Buffer.concat([head(5, entries.length), ...entries.flatMap(([k, x]) => [cbor(k), cbor(x)])]);
+}
+const sha256 = (b: Buffer) => crypto.createHash('sha256').update(b).digest();
+const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+function authData(rpID: string, flags: number, counter: number, extra: Buffer = Buffer.alloc(0)) {
+  return Buffer.concat([sha256(Buffer.from(rpID)), Buffer.from([flags]), u32(counter), extra]);
+}
+function publicCose(pub: crypto.KeyObject) {
+  const jwk = pub.export({ format: 'jwk' }) as any;
+  return cbor(new Map<number, any>([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
+}
+function makeRegistration(opts: any, origin: string, credId: string, pub: crypto.KeyObject) {
+  const idBuf = Buffer.from(credId, 'base64url');
+  const len = Buffer.alloc(2); len.writeUInt16BE(idBuf.length);
+  const cred = Buffer.concat([Buffer.alloc(16), len, idBuf, publicCose(pub)]);
+  const att = cbor({ fmt: 'none', attStmt: {}, authData: authData(new URL(origin).hostname, 0x45, 0, cred) });
+  const cdj = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: opts.challenge, origin, crossOrigin: false }));
+  return { id: credId, rawId: credId, type: 'public-key', clientExtensionResults: {}, authenticatorAttachment: 'platform',
+    response: { clientDataJSON: cdj.toString('base64url'), attestationObject: att.toString('base64url'), transports: ['internal'] } };
+}
+function makeAssertion(opts: any, origin: string, credId: string, priv: crypto.KeyObject) {
+  const ad = authData(new URL(origin).hostname, 0x05, 1);
+  const cdj = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: opts.challenge, origin, crossOrigin: false }));
+  const sig = crypto.sign('sha256', Buffer.concat([ad, sha256(cdj)]), priv);
+  return { id: credId, rawId: credId, type: 'public-key', clientExtensionResults: {}, authenticatorAttachment: 'platform',
+    response: { clientDataJSON: cdj.toString('base64url'), authenticatorData: ad.toString('base64url'), signature: sig.toString('base64url') } };
+}
+
+/* Fingerprint sign-in: setup, sign-in, and refusals for replayed and forged responses */
+async function passkeyTests(origin: string) {
+  const who = 'rohan.mehta@sarayu.example';
+  const kp = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const credId = crypto.randomBytes(16).toString('base64url');
+  const c = new Client();
+  const s = yes(await c.req('/api/otp/send', 'POST', { contact: who }), 'a code is sent for fingerprint setup');
+  const g = yes(await c.req('/api/otp/verify', 'POST', { contact: who, code: s.dev_code }), 'the code is accepted');
+  yes(await c.req('/api/mpin/set', 'POST', { token: g.token, mpin: '1357' }), 'an MPIN is created first');
+  const ro = yes(await c.req('/api/webauthn/register/options', 'POST', {}), 'fingerprint setup starts after sign-in');
+  yes(await c.req('/api/webauthn/register/verify', 'POST', { response: makeRegistration(ro, origin, credId, kp.publicKey) }), 'this phone is registered');
+
+  const c2 = new Client();
+  const s2 = yes(await c2.req('/api/otp/send', 'POST', { contact: who }), 'a second code is sent');
+  const g2 = yes(await c2.req('/api/otp/verify', 'POST', { contact: who, code: s2.dev_code }), 'the second code is accepted');
+  ok(g2.fingerprint === true, 'the sign-in step offers fingerprint');
+  const lo = yes(await c2.req('/api/webauthn/login/options', 'POST', { token: g2.token }), 'fingerprint sign-in starts');
+  const assertion = makeAssertion(lo, origin, credId, kp.privateKey);
+  yes(await c2.req('/api/webauthn/login/verify', 'POST', { token: g2.token, response: assertion }), 'fingerprint signs in');
+  ok((await c2.req('/api/boot')).s === 200, 'the session works after fingerprint sign-in');
+
+  // The same response cannot be replayed: its challenge was used up
+  const c3 = new Client();
+  const s3 = yes(await c3.req('/api/otp/send', 'POST', { contact: who }), 'a third code is sent');
+  const g3 = yes(await c3.req('/api/otp/verify', 'POST', { contact: who, code: s3.dev_code }), 'the third code is accepted');
+  yes(await c3.req('/api/webauthn/login/options', 'POST', { token: g3.token }), 'a fresh challenge is issued');
+  no(await c3.req('/api/webauthn/login/verify', 'POST', { token: g3.token, response: assertion }), 'an old fingerprint response is refused');
+
+  // A signature from a different key is refused
+  const c4 = new Client();
+  const s4 = yes(await c4.req('/api/otp/send', 'POST', { contact: who }), 'a fourth code is sent');
+  const g4 = yes(await c4.req('/api/otp/verify', 'POST', { contact: who, code: s4.dev_code }), 'the fourth code is accepted');
+  const lo4 = yes(await c4.req('/api/webauthn/login/options', 'POST', { token: g4.token }), 'another challenge is issued');
+  const other = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  no(await c4.req('/api/webauthn/login/verify', 'POST', { token: g4.token, response: makeAssertion(lo4, origin, credId, other.privateKey) }), 'a signature from another key is refused');
+}
 
 /* Sign-in with a one-time code, then an MPIN */
 async function otpTests() {
@@ -232,8 +311,9 @@ async function main() {
   for (const k of ['idcard', 'marksheet']) ok((await admin.req(`/print/${k}/1`)).s === 200, 'print ' + k);
   const vt = (await admin.get('audit_log', '?q=vote')).d.rows; ok(vt.length && vt.every(r => r.username === 'anonymous' && !r.record_id), 'audit does not name voters', vt); yes(await admin.act('batch.promote', { id: 1 }), 'promote batch');
   await otpTests();
+  await passkeyTests(`http://localhost:${PORT}`);
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
-const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGIN: `http://localhost:${PORT}` }, stdio: ['ignore', 'pipe', 'inherit'] });
 srv.on('exit', () => { fs.rmSync(dir, { recursive: true, force: true }); console.log(`${pass} passed, ${bad} failed`); process.exit(bad || !pass ? 1 : 0); });
 srv.stdout.on('data', async d => { if (!/running/.test(d)) return; try { await main(); } catch (e) { bad++; console.log(e); } srv.kill(); });

@@ -77,6 +77,8 @@ tx(() => {
   CREATE TABLE IF NOT EXISTS otps(contact TEXT PRIMARY KEY, user_id INTEGER, hash TEXT, expires INTEGER, fails INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS mpins(user_id INTEGER PRIMARY KEY REFERENCES users(id), hash TEXT, fails INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS auth_steps(token TEXT PRIMARY KEY, user_id INTEGER, purpose TEXT, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS webauthn_credentials(cred_id TEXT PRIMARY KEY, user_id INTEGER REFERENCES users(id), public_key TEXT, counter INTEGER DEFAULT 0, created TEXT DEFAULT (datetime('now','localtime')));
+  CREATE TABLE IF NOT EXISTS webauthn_challenges(user_id INTEGER, kind TEXT, challenge TEXT, expires INTEGER, PRIMARY KEY(user_id, kind));
   CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, body TEXT, link TEXT, seen INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now','localtime')));
   CREATE INDEX IF NOT EXISTS i_notif ON notifications(user_id,seen);
   CREATE TABLE IF NOT EXISTS election_voters(election_id INTEGER, student_id INTEGER, PRIMARY KEY(election_id,student_id)) WITHOUT ROWID;
