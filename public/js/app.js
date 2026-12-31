@@ -312,4 +312,24 @@ function changePassword(forced) {
   $('#cp', d).onsubmit = async e => { e.preventDefault(); const b = Object.fromEntries(new FormData(e.target)); try { if (b.password !== b.again) throw new Error('The new passwords do not match.'); await api('password', { method: 'POST', body: b }); d.close(); toast('Password changed.'); if (forced) await start(); } catch (x) { const p = $('.err', d); p.hidden = false; p.textContent = x.message; } };
 }
 async function start() { S = await api('boot'); optCache.clear(); shell(); if (S.user.mustChange) { put($('#main'), ''); return changePassword(true); } await route(); }
+
+/* "Install the app" banner. Android and desktop Chrome give us a real install prompt; iPhone can only be told how to add it. */
+let installEvent = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; showInstallBanner(); });
+addEventListener('appinstalled', () => { installEvent = null; hideInstallBanner(); });
+function hideInstallBanner() { const b = document.getElementById('install'); if (b) b.remove(); }
+function showInstallBanner() {
+  if (isStandalone() || localStorage.getItem('vz-install-dismissed') || document.getElementById('install')) return;
+  if (!installEvent && !isIphone()) return;
+  const b = document.createElement('div');
+  b.id = 'install'; b.className = 'install'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Install the app');
+  b.innerHTML = '<div><strong>Get the Vidyenzo app</strong><span>' + (installEvent ? 'Install it on your phone for quick sign in.' : 'Tap Share, then "Add to Home Screen".') + '</span></div>' +
+    '<div class="install-actions">' + (installEvent ? '<button type="button" class="primary" id="install-go">Install</button>' : '') + '<button type="button" id="install-no" aria-label="Close">Not now</button></div>';
+  document.body.appendChild(b);
+  document.getElementById('install-no').onclick = () => { localStorage.setItem('vz-install-dismissed', '1'); hideInstallBanner(); };
+  if (installEvent) document.getElementById('install-go').onclick = async () => { const e = installEvent; installEvent = null; e.prompt(); const choice = await e.userChoice; if (choice.outcome === 'accepted') hideInstallBanner(); else hideInstallBanner(); };
+}
+addEventListener('load', () => { if (isIphone()) showInstallBanner(); });
 addEventListener('DOMContentLoaded', async () => { try { await start(); } catch { S = null; await signIn(); } if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
