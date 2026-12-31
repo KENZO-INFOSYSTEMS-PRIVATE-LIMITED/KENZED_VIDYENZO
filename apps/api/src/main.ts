@@ -12,17 +12,18 @@ async function bootstrap(): Promise<void> {
 
   const db = app.get(DatabaseService);
   if (!db.val('SELECT 1 FROM users')) {
-    const email = process.env.ADMIN_EMAIL || '', name = process.env.INSTITUTE_NAME || '';
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && name) {
-      const u = app.get(SeedService).createInstitute(email, name);
-      console.log(`Created ${name}. Sign in as ${u.username} with the one-time password: ${u.password}`);
-    } else if (LOOPBACK || ALLOW_DEMO) {
+    // Values pasted into a hosting dashboard often carry quotes or spaces
+    const setting = (k: string) => (process.env[k] || '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+    const email = setting('ADMIN_EMAIL'), name = setting('INSTITUTE_NAME');
+    if (!email && !name && (LOOPBACK || ALLOW_DEMO)) {
       console.log('Creating the demo institute...');
       app.get(SeedService).seed();
     } else {
-      console.error('The database is empty. Set ADMIN_EMAIL and INSTITUTE_NAME, then start again to create your institute.');
-      await app.close();
-      process.exit(1);
+      // Online, an empty database becomes a real institute, never a demo. Both values are optional: the name can be changed in Settings.
+      const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+      if (email && !valid) console.warn('ADMIN_EMAIL is not an email address, so the administrator is called "admin".');
+      const u = app.get(SeedService).createInstitute(valid ? email : 'admin', name || 'Your Institute');
+      console.log(`Institute created. Sign in as ${u.username} with the one-time password: ${u.password}`);
     }
   }
   if (db.setting('demo') === '1' && !LOOPBACK && !ALLOW_DEMO) {

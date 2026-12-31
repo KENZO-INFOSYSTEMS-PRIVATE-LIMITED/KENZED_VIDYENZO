@@ -74,8 +74,8 @@ This is the older backend used by `apps/web`. It has password sign-in only, with
    - Build command: `npm run build --workspace=@vidyenzo/api`
    - Start command: `npm run start --workspace=@vidyenzo/api`
 2. Attach a volume to the service with the mount path `/data`. Without it, every record is lost at each deploy.
-3. Add these variables: `ADMIN_EMAIL` (the administrator's email), `INSTITUTE_NAME`, and `TZ` = `Asia/Kolkata`. Do not set `HOST` or `PORT`.
-4. Deploy. The first start prints a one-time administrator password in the deploy log. Sign in and change it straight away.
+3. Add the variable `TZ` = `Asia/Kolkata`. You can also set `ADMIN_EMAIL` and `INSTITUTE_NAME` before the first start; without them the administrator signs in as `admin` and you set the name later under Institute Setup, Settings. Do not set `HOST` or `PORT`.
+4. Deploy. The first start prints the administrator's username and one-time password in the deploy log. Sign in and change it straight away.
 5. Generate a public domain under Networking. `/api/public/info` should show your institute's name.
 6. In Vercel, set `API_URL` to that address (with `https://`, no `/` at the end) and redeploy.
 
