@@ -107,10 +107,55 @@ async function passkeyTests(origin: string) {
   no(await c4.req('/api/webauthn/login/verify', 'POST', { token: g4.token, response: makeAssertion(lo4, origin, credId, other.privateKey) }), 'a signature from another key is refused');
 }
 
+/* Authenticator app codes (laptop sign-in): setup from the QR secret, sign-in, and refusals */
+function base32Decode(t: string): Buffer {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, v = 0; const out: number[] = [];
+  for (const c of t) { const i = A.indexOf(c); if (i < 0) continue; v = (v << 5) | i; bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } }
+  return Buffer.from(out);
+}
+function totpAt(secret: string, step: number): string {
+  const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', base32Decode(secret)).update(c).digest();
+  const o = h[h.length - 1] & 15;
+  const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  return String(n % 1000000).padStart(6, '0');
+}
+async function totpTests() {
+  // A phone number has its own send limit, so these tests do not use up the email limit of the passkey tests
+  const who = '+91 90000 10001';
+  const now = () => Math.floor(Date.now() / 1000 / 30);
+  const c = new Client();
+  const s1 = yes(await c.req('/api/otp/send', 'POST', { contact: who }), 'a code is sent for the authenticator test');
+  const g1 = yes(await c.req('/api/otp/verify', 'POST', { contact: who, code: s1.dev_code }), 'the code is accepted for the authenticator test');
+  ok(g1.totp === false, 'a user without an authenticator is offered setup');
+  const setup = yes(await c.req('/api/totp/setup', 'POST', { token: g1.token }), 'the authenticator setup starts');
+  ok(/^data:image\/png;base64,/.test(setup.qr), 'setup returns a QR image');
+  ok(setup.otpauth.startsWith('otpauth://totp/') && setup.otpauth.includes('secret=' + setup.secret), 'the QR carries the secret');
+  no(await c.req('/api/totp/confirm', 'POST', { token: g1.token, code: '000000' }), 'a wrong first code is refused');
+  yes(await c.req('/api/totp/confirm', 'POST', { token: g1.token, code: totpAt(setup.secret, now()) }), 'the first app code confirms setup and signs in');
+  ok((await c.req('/api/boot')).s === 200, 'the session works after authenticator setup');
+
+  const c2 = new Client();
+  const s2 = yes(await c2.req('/api/otp/send', 'POST', { contact: who }), 'a second code is sent');
+  const g2 = yes(await c2.req('/api/otp/verify', 'POST', { contact: who, code: s2.dev_code }), 'the second code is accepted');
+  ok(g2.totp === true, 'a set-up user is asked for the app code');
+  const used = now();
+  no(await c2.req('/api/totp/login', 'POST', { token: g2.token, code: totpAt(setup.secret, used + 5) }), 'a code outside the time window is refused');
+  no(await c2.req('/api/totp/login', 'POST', { token: g2.token, code: '123456' }), 'a wrong app code is refused');
+  // Pick a step that has not been used yet: the current one if the setup used an earlier step, else the next
+  const target = now() > used ? now() : now() + 1;
+  yes(await c2.req('/api/totp/login', 'POST', { token: g2.token, code: totpAt(setup.secret, target) }), 'the app code signs in');
+
+  const c3 = new Client();
+  const s3 = yes(await c3.req('/api/otp/send', 'POST', { contact: who }), 'a third code is sent');
+  const g3 = yes(await c3.req('/api/otp/verify', 'POST', { contact: who, code: s3.dev_code }), 'the third code is accepted');
+  no(await c3.req('/api/totp/login', 'POST', { token: g3.token, code: totpAt(setup.secret, target) }), 'a used app code cannot be reused');
+}
+
 /* Sign-in with a one-time code, then an MPIN */
 async function otpTests() {
   const c = new Client(), who = 'maya.gupta@student.example';
-  ok((await c.req('/api/otp/send', 'POST', { contact: 'nobody@nowhere.example' })).s === 200, 'an unknown contact gets the same reply');
+  no(await c.req('/api/otp/send', 'POST', { contact: 'nobody@nowhere.example' }), 'an unknown contact is refused with a clear message');
   no(await c.req('/api/otp/send', 'POST', { contact: 'not an email' }), 'a bad contact is refused');
   const sent = yes(await c.req('/api/otp/send', 'POST', { contact: who }), 'a code can be requested');
   no(await c.req('/api/otp/verify', 'POST', { contact: who, code: sent.dev_code === '000000' ? '111111' : '000000' }), 'a wrong code is refused');
@@ -312,6 +357,7 @@ async function main() {
   const vt = (await admin.get('audit_log', '?q=vote')).d.rows; ok(vt.length && vt.every(r => r.username === 'anonymous' && !r.record_id), 'audit does not name voters', vt); yes(await admin.act('batch.promote', { id: 1 }), 'promote batch');
   await otpTests();
   await passkeyTests(`http://localhost:${PORT}`);
+  await totpTests();
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
 const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1', WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGIN: `http://localhost:${PORT}` }, stdio: ['ignore', 'pipe', 'inherit'] });

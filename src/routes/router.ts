@@ -3,6 +3,7 @@ import { all, val, tx, setting } from '../core/db';
 import { ENTITIES } from '../domain/model';
 import * as A from '../core/auth';
 import * as PK from '../core/passkeys';
+import * as TOTP from '../core/totp';
 import { fail } from '../core/errors';
 import { send, cookie, readBody, readJson, csvCell, serveStatic } from '../core/http';
 import { visible, list, one, save, remove, importRows, options } from '../core/repository';
@@ -55,11 +56,25 @@ async function handle(req, res) {
   }
   if (p === '/api/otp/verify' && M === 'POST') {
     const b = await readJson(req);
-    return send(res, 200, A.verifyOtp(b.contact, b.code, !!b.reset));
+    const r = A.verifyOtp(b.contact, b.code, !!b.reset);
+    const s = A.step(r.token);
+    return send(res, 200, { ...r, totp: TOTP.totpState(s.user_id) });
   }
   if (p === '/api/mpin/set' && M === 'POST') {
     const b = await readJson(req);
     return send(res, 200, { ok: 1 }, undefined, cookie(A.setMpin(b.token, b.mpin), 43200));
+  }
+  if (p === '/api/totp/setup' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, await TOTP.setupTotp(b.token));
+  }
+  if (p === '/api/totp/confirm' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, { ok: 1 }, undefined, cookie(TOTP.confirmTotp(b.token, b.code), 43200));
+  }
+  if (p === '/api/totp/login' && M === 'POST') {
+    const b = await readJson(req);
+    return send(res, 200, { ok: 1 }, undefined, cookie(TOTP.loginTotp(b.token, b.code), 43200));
   }
   if (p === '/api/mpin/login' && M === 'POST') {
     const b = await readJson(req);
