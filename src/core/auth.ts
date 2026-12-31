@@ -128,9 +128,93 @@ function ownCourse(u, courseId) {
   if (!val('SELECT 1 FROM courses WHERE id=? AND faculty_id=?', courseId, u.employee_id)) fail('You can only do this for courses assigned to you.', 403);
 }
 
+/* ---------- OTP sign-in, then MPIN ---------- */
+const OTP_TTL = 10 * 60e3, STEP_TTL = 10 * 60e3;
+const otpSends = new Map();
+const isMail = c => c.includes('@');
+// Phone numbers match on their last 10 digits, so "+91 98765 43210" and "9876543210" are the same
+const keyOf = c => { const s = String(c || '').trim(); return isMail(s) ? s.toLowerCase() : s.replace(/\D/g, '').slice(-10); };
+const otpHash = (key, code) => sha(key + ':' + code);
+
+function findByContact(key) {
+  return get(`SELECT u.id, coalesce(s.email,e.email,a.email) email, coalesce(s.phone,e.phone,a.phone) phone
+    FROM users u LEFT JOIN students s ON s.id=u.student_id LEFT JOIN employees e ON e.id=u.employee_id LEFT JOIN applications a ON a.user_id=u.id
+    WHERE u.active=1 AND ${isMail(key) ? 'lower(coalesce(s.email,e.email,a.email))=?' : "substr(replace(replace(replace(replace(coalesce(s.phone,e.phone,a.phone),' ',''),'-',''),'+',''),'(',''),-10)=?"} LIMIT 1`, key) || null;
+}
+
+// Always answers the same way, so it cannot be used to find out which contacts have accounts
+function sendOtp(contact) {
+  const key = keyOf(contact);
+  if (!key || (isMail(key) ? !/^\S+@\S+\.\S+$/.test(key) : key.length !== 10)) fail('Enter a valid email ID or 10-digit mobile number.');
+  const t = otpSends.get(key) || { n: 0, at: Date.now() };
+  if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now(); }
+  if (t.n >= 5) fail('Too many codes requested. Try again in 15 minutes.', 429);
+  t.n++; if (otpSends.size > 10000) otpSends.clear(); otpSends.set(key, t);
+  const u = findByContact(key);
+  if (!u) return {};
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  run('INSERT INTO otps VALUES(?,?,?,?,0) ON CONFLICT(contact) DO UPDATE SET user_id=excluded.user_id, hash=excluded.hash, expires=excluded.expires, fails=0',
+    key, u.id, otpHash(key, code), Date.now() + OTP_TTL);
+  insert('outbox', { channel: isMail(key) ? 'Email' : 'SMS', recipient: isMail(key) ? u.email : u.phone, subject: 'Your sign-in code',
+    body: `Your sign-in code is ${code}. It expires in 10 minutes. Never share it with anyone.`, status: 'Queued' });
+  return { code }; // the route only passes this on to a local demo, never in production
+}
+
+function verifyOtp(contact, code, reset) {
+  const key = keyOf(contact);
+  const r = get('SELECT * FROM otps WHERE contact=?', key);
+  if (!r || r.expires < Date.now()) fail('That code has expired. Ask for a new one.', 400);
+  if (r.fails >= 5) fail('Too many wrong codes. Ask for a new one.', 429);
+  const a = Buffer.from(otpHash(key, String(code || '').trim())), b = Buffer.from(r.hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    run('UPDATE otps SET fails=fails+1 WHERE contact=?', key);
+    fail('That code is not correct.', 400);
+  }
+  run('DELETE FROM otps WHERE contact=?', key);
+  const token = crypto.randomBytes(32).toString('base64url');
+  run('DELETE FROM auth_steps WHERE expires<?', Date.now());
+  run('INSERT INTO auth_steps VALUES(?,?,?,?)', sha(token), r.user_id, reset ? 'reset' : 'verify', Date.now() + STEP_TTL);
+  // "reset" means the user forgot their MPIN, so they set a new one instead of entering it
+  const hasMpin = !reset && !!val('SELECT 1 FROM mpins WHERE user_id=?', r.user_id);
+  return { token, mpin: hasMpin };
+}
+
+function step(token) {
+  const s = get('SELECT * FROM auth_steps WHERE token=?', sha(String(token || '')));
+  if (!s || s.expires < Date.now()) fail('Your sign-in has expired. Start again.', 401);
+  return s;
+}
+
+function setMpin(token, mpin) {
+  const s = step(token);
+  if (!/^\d{4}$/.test(String(mpin || ''))) fail('Your MPIN must be 4 digits.');
+  if (s.purpose === 'verify' && val('SELECT 1 FROM mpins WHERE user_id=?', s.user_id)) fail('Use your MPIN to sign in.', 403);
+  run('INSERT INTO mpins VALUES(?,?,0) ON CONFLICT(user_id) DO UPDATE SET hash=excluded.hash, fails=0', s.user_id, hash(String(mpin)));
+  run('DELETE FROM auth_steps WHERE token=?', sha(token));
+  return startSession(s.user_id);
+}
+
+function loginMpin(token, mpin) {
+  const s = step(token);
+  if (s.purpose !== 'verify') fail('Create a new MPIN first.', 403);
+  const m = get('SELECT hash, fails FROM mpins WHERE user_id=?', s.user_id) || fail('Set your MPIN first.', 400);
+  if (m.fails >= 5) { run('DELETE FROM auth_steps WHERE token=?', sha(token)); fail('Too many wrong MPINs. Sign in with your OTP again.', 403); }
+  if (!check(String(mpin || ''), m.hash)) {
+    run('UPDATE mpins SET fails=fails+1 WHERE user_id=?', s.user_id);
+    fail('That MPIN is not correct.', 401);
+  }
+  run('UPDATE mpins SET fails=0 WHERE user_id=?', s.user_id);
+  run('DELETE FROM auth_steps WHERE token=?', sha(token));
+  return startSession(s.user_id);
+}
+
 export {
   Fail,
   fail,
+  sendOtp,
+  verifyOtp,
+  setMpin,
+  loginMpin,
   login,
   logout,
   startSession,

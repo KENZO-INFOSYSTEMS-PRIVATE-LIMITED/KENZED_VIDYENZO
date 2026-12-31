@@ -209,7 +209,88 @@ async function route() {
 addEventListener('hashchange', route);
 
 /* ---------- Sign in, apply, password ---------- */
-async function signIn() {
+/* ---------- Sign in with OTP, then MPIN (or a new MPIN) ---------- */
+let otpWho = { contact: '', token: '' };
+const PAD = [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '<'];
+function authShell(inner) {
+  put($('#app'), html`<div class="otp-gate"><div class="otp-band"><p class="otp-title">Login for the best experience</p></div><section class="otp-card">${LOGO}${inner}</section></div>`);
+}
+const setErr = msg => { const p = $('#app .otp-err'); if (!p) return; p.hidden = !msg; p.textContent = msg || ''; };
+const sendCode = () => api('otp/send', { method: 'POST', body: { contact: otpWho.contact } });
+
+function askContact(mode = 'mail') {
+  const isMail = mode === 'mail';
+  authShell(html`<h2>Enter your ${isMail ? 'Email-ID' : 'Mobile No.'}</h2><p class="otp-sub">We will send you the 6 digit verification code</p>
+    <form id="oc" class="otp-form"><input id="ocv" class="otp-input" type="${isMail ? 'email' : 'tel'}" autocomplete="${isMail ? 'email' : 'tel'}" placeholder="${isMail ? 'Email' : 'Mobile number'}" required><p class="otp-err" hidden></p><button class="otp-btn" type="submit">Continue</button></form>
+    <p class="otp-links"><button class="linkish" id="ocswap" type="button">${isMail ? 'Use Mobile No.' : 'Use Email-ID'}</button></p>
+    <p class="otp-links"><button class="linkish" id="ocpw" type="button">Sign in with password instead</button></p>`);
+  $('#ocswap').onclick = () => askContact(isMail ? 'phone' : 'mail');
+  $('#ocpw').onclick = () => signInPassword();
+  $('#oc').onsubmit = async e => {
+    e.preventDefault(); otpWho.contact = $('#ocv').value.trim(); setErr('');
+    try { askCode(await sendCode()); } catch (x) { setErr(x.message); }
+  };
+}
+
+function askCode(sent, reset = false) {
+  authShell(html`<h2>Enter verification code</h2><p class="otp-sub">Sent to ${otpWho.contact}. Enter the 6 digit code.</p>
+    <form id="ov" class="otp-form"><input id="ovc" class="otp-input code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required><p class="otp-err" hidden></p>${sent.dev_code && html`<p class="otp-dev">Demo code: <b>${sent.dev_code}</b></p>`}<button class="otp-btn" type="submit">Verify</button></form>
+    <p class="otp-links"><button class="linkish" id="ovresend" type="button">Resend code</button> · <button class="linkish" id="ovchange" type="button">Change</button></p>`);
+  $('#ovchange').onclick = () => askContact();
+  $('#ovresend').onclick = async () => { try { askCode(await sendCode(), reset); setErr('Code sent again.'); } catch (x) { setErr(x.message); } };
+  $('#ov').onsubmit = async e => {
+    e.preventDefault(); setErr('');
+    try {
+      const r = await api('otp/verify', { method: 'POST', body: { contact: otpWho.contact, code: $('#ovc').value, reset } });
+      otpWho.token = r.token;
+      r.mpin ? askMpin() : createMpin();
+    } catch (x) { setErr(x.message); }
+  };
+}
+
+// Shared 4-digit keypad. onDone gets the digits once four are entered.
+function pinScreen(title, sub, extra, onDone) {
+  let entry = '';
+  const paint = () => $$('#dots i').forEach((d, i) => d.classList.toggle('on', i < entry.length));
+  authShell(html`<h2>${title}</h2><p class="otp-sub">${sub}</p>
+    <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div><p class="otp-err" hidden></p>
+    <div class="keypad" id="pad">${PAD.map(k => k === '' ? html`<span></span>` : html`<button class="key" type="button" data-k="${k}" aria-label="${k === '<' ? 'Delete' : k}">${k === '<' ? '⌫' : k}</button>`)}</div>
+    ${extra}`);
+  $('#pad').onclick = async e => {
+    const b = e.target.closest('.key'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === '<') entry = entry.slice(0, -1); else if (entry.length < 4) entry += k;
+    paint();
+    if (entry.length === 4) {
+      const pin = entry; entry = ''; paint();
+      try { await onDone(pin); } catch (x) { setErr(x.message); }
+    }
+  };
+}
+
+function askMpin() {
+  pinScreen('Enter MPIN', 'Enter your MPIN to continue securely',
+    html`<p class="otp-links"><button class="linkish" id="fm" type="button">Forgot MPIN?</button></p><p class="otp-links"><button class="linkish" id="fo" type="button">Sign in with OTP instead</button></p>`,
+    async pin => {
+      await api('mpin/login', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
+      location.hash = ''; await start();
+    });
+  $('#fo').onclick = () => askContact();
+  $('#fm').onclick = async () => { try { askCode(await sendCode(), true); } catch (x) { setErr(x.message); } };
+}
+
+function createMpin(first) {
+  pinScreen(first ? 'Confirm your MPIN' : 'Create your MPIN', first ? 'Enter the same MPIN again' : 'Choose a 4 digit MPIN for quick sign in', '', async pin => {
+    if (!first) return createMpin(pin);
+    if (pin !== first) { createMpin(); throw new Error('The MPINs do not match. Start again.'); }
+    await api('mpin/set', { method: 'POST', body: { token: otpWho.token, mpin: pin } });
+    location.hash = ''; await start();
+  });
+}
+
+async function signIn() { askContact(); }
+
+async function signInPassword() {
   const i = await api('public/info').catch(() => ({ programs: [] })); document.title = 'Sign in · Vidyenzo'; document.body.classList.remove('nav');
   const demo = { admin: 'Administrator', principal: 'Principal', registrar: 'Registrar', accounts: 'Accounts', faculty: 'Faculty', hr: 'HR', librarian: 'Librarian', warden: 'Warden', medical: 'Medical', placement: 'Placement', frontdesk: 'Front desk', student: 'Student', applicant: 'Applicant' };
   put($('#app'), html`<div class="gate"><section class="board">${LOGO}<h1>Vidyenzo</h1><p>One place to run ${i.institute || 'your institute'}, from the first enquiry to the alumni network.</p><small>Developed by Kenzo Infosystems Private Limited</small></section><section class="door"><form id="in"><h2>Sign in</h2><div class="field"><label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required></div><div class="field"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required></div><p class="err" role="alert" hidden></p><button class="primary">Sign in</button><p class="hint">Students use their roll number. Staff use their email. Forgotten passwords are reset by the administrator.</p></form>
@@ -217,6 +298,8 @@ async function signIn() {
   $('#in').onsubmit = async e => { e.preventDefault(); try { await api('login', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); await start(); } catch (x) { const p = $('.err'); p.hidden = false; p.textContent = x.message; } };
   $$('[data-d]').forEach(b => b.onclick = guard(async () => { await api('demo-login', { method: 'POST', body: { role: b.dataset.d } }); location.hash = ''; await start(); }));
   if ($('#apply')) $('#apply').onclick = () => applyForm(i);
+  $('#in').insertAdjacentHTML('afterend', '<p class="otp-links"><button class="linkish" id="pwotp" type="button">Sign in with OTP instead</button></p>');
+  $('#pwotp').onclick = () => askContact();
 }
 function applyForm(i) {
   const o = (l) => l.map(x => html`<option>${x}</option>`), fld = (n, l, t = 'text', r = 1) => html`<div class="field"><label for="a_${n}">${l}${r && html`<i> *</i>`}</label><input id="a_${n}" name="${n}" type="${t}" ${new Raw(r ? 'required' : '')} ${new Raw(t === 'number' ? 'min="0" max="100" step="any"' : t === 'password' ? 'minlength="10" autocomplete="new-password"' : '')}></div>`;

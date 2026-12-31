@@ -28,6 +28,27 @@ const yes = (r: any, n: string) => { ok(r.s === 200, n, r.d); return r.d; };
 const no = (r: any, n: string, s?: any) => ok(s ? r.s === s : r.s >= 400 && r.s < 500, n + ' should be refused', r);
 const rawGet = (p: string): Promise<any> => new Promise(done => http.get({ host: '127.0.0.1', port: PORT, path: p }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => done({ s: r.statusCode, t })); }));
 
+/* Sign-in with a one-time code, then an MPIN */
+async function otpTests() {
+  const c = new Client(), who = 'maya.gupta@student.example';
+  ok((await c.req('/api/otp/send', 'POST', { contact: 'nobody@nowhere.example' })).s === 200, 'an unknown contact gets the same reply');
+  no(await c.req('/api/otp/send', 'POST', { contact: 'not an email' }), 'a bad contact is refused');
+  const sent = yes(await c.req('/api/otp/send', 'POST', { contact: who }), 'a code can be requested');
+  no(await c.req('/api/otp/verify', 'POST', { contact: who, code: sent.dev_code === '000000' ? '111111' : '000000' }), 'a wrong code is refused');
+  const got = yes(await c.req('/api/otp/verify', 'POST', { contact: who, code: sent.dev_code }), 'the right code is accepted');
+  ok(got.mpin === false, 'a first sign-in asks for a new MPIN');
+  no(await c.req('/api/mpin/set', 'POST', { token: got.token, mpin: '12' }), 'a short MPIN is refused');
+  yes(await c.req('/api/mpin/set', 'POST', { token: got.token, mpin: '4321' }), 'an MPIN is saved and signs in');
+  ok((await c.req('/api/boot')).s === 200, 'the session works after MPIN sign-in');
+  const c2 = new Client();
+  const s2 = yes(await c2.req('/api/otp/send', 'POST', { contact: who }), 'a second code can be requested');
+  const g2 = yes(await c2.req('/api/otp/verify', 'POST', { contact: who, code: s2.dev_code }), 'the second code is accepted');
+  ok(g2.mpin === true, 'a returning user is asked for the MPIN');
+  no(await c2.req('/api/mpin/login', 'POST', { token: g2.token, mpin: '0000' }), 'a wrong MPIN is refused');
+  yes(await c2.req('/api/mpin/login', 'POST', { token: g2.token, mpin: '4321' }), 'the right MPIN signs in');
+  no(await c2.req('/api/otp/verify', 'POST', { contact: who, code: s2.dev_code }), 'a used code cannot be used again');
+}
+
 async function main() {
   const anon = new Client(), roles = ['admin', 'principal', 'registrar', 'accounts', 'faculty', 'hr', 'librarian', 'warden', 'medical', 'placement', 'frontdesk', 'student', 'applicant'], U: any = {};
   for (const r of roles) U[r] = await as(r);
@@ -210,6 +231,7 @@ async function main() {
   for (const [c, a, b] of [[admin, 'dashboard'], [frontdesk, 'dashboard'], [admin, 'analytics'], [admin, 'analytics', { program_id: 1 }], [admin, 'pipeline'], [admin, 'portal.applicant'], [st, 'timetable.grid'], [admin, 'timetable.grid', { batch_id: 1 }], [st, 'calendar.month', { month: D(0).slice(0, 7) }], [admin, 'portal.student', { student_id: 1 }]]) yes(await c.act(a, b), a);
   for (const k of ['idcard', 'marksheet']) ok((await admin.req(`/print/${k}/1`)).s === 200, 'print ' + k);
   const vt = (await admin.get('audit_log', '?q=vote')).d.rows; ok(vt.length && vt.every(r => r.username === 'anonymous' && !r.record_id), 'audit does not name voters', vt); yes(await admin.act('batch.promote', { id: 1 }), 'promote batch');
+  await otpTests();
   const br = new Client(); let last; for (let i = 0; i < 8; i++) last = await br.req('/api/login', 'POST', { username: 'x@y.example', password: 'no' }); ok(last.s === 429, 'password guessing is slowed down', last.s); yes(await st.req('/api/logout', 'POST'), 'sign out');
 }
 const srv: any = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { ...process.env, VIDYENZO_DATA: dir, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
